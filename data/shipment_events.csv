@@ -1,0 +1,11 @@
+timestamp,shipment_id,status,location,note
+2024-12-10 08:00:00,SHP-101,In Transit,Philadelphia Dispatch,Shipment SHP-101 departed Philadelphia Warehouse
+2024-12-10 14:30:00,SHP-101,Missing,Allentown Hub,Shipment SHP-101 reported missing at Allentown Hub - investigation initiated
+2024-12-11 08:00:00,SHP-105,In Transit,Philadelphia Dispatch,Shipment SHP-105 departed Philadelphia Warehouse
+2024-12-11 08:00:00,SHP-102,In Transit,Utica Dispatch,Shipment SHP-102 departed Utica Dispatch
+2024-12-12 09:15:00,SHP-102,Delayed,Syracuse Transfer,Shipment SHP-102 delayed at Syracuse Transfer due to weather
+2024-12-12 15:40:00,SHP-108,In Transit,Albany Distribution Center,Shipment SHP-108 departed Albany Distribution Center
+2024-12-13 10:30:00,SHP-106,Delivered,Nashua Warehouse,Shipment SHP-106 delivered to Nashua Warehouse
+2024-12-13 11:45:00,SHP-103,In Transit,Stamford Hub,Shipment SHP-103 in transit at Stamford Hub
+2024-12-14 13:25:00,SHP-107,In Transit,Stamford Hub,Shipment SHP-107 in transit at Stamford Hub
+2024-12-14 16:20:00,SHP-104,In Transit,Albany Distribution Center,Shipment SHP-104 in transit at Albany Distribution Center
