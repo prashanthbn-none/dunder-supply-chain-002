@@ -1,0 +1,27 @@
+[server]
+headless = true
+address = "0.0.0.0"
+port = 8501
+enableCORS = false
+enableXsrfProtection = false
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+borderColor = "#E4E7EC"
+showWidgetBorder = true
+baseRadius = "medium"
+primaryColor = "#1E3A5F"
+backgroundColor = "#F8F9FB"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#101828"
+font = "sans serif"
+
+[runner]
+magicEnabled = true
+
+[client]
+toolbarMode = "minimal"
+showErrorDetails = "full"
