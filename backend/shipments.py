@@ -5,10 +5,10 @@ import pandas as pd
 from datetime import datetime
 import random
 
+from .db import get_connection, init_db
 
-DATA_PATH = Path(__file__).parent.parent / "data" / "shipments.csv"
-EVENTS_PATH = Path(__file__).parent.parent / "data" / "shipment_events.csv"
-
+# Ensure DB is initialized
+init_db()
 
 # Geographic coordinates for live map visualization
 LOCATION_COORDS = {
@@ -33,32 +33,34 @@ LOCATION_COORDS = {
     "Stamford Hub": (41.0534, -73.5387),
     "Albany Distribution Center": (42.6526, -73.7562),
     "Syracuse Transfer": (43.0481, -76.1474),
+    "Rochester Hub": (43.1566, -77.6088),
     "Nashua Warehouse": (42.7654, -71.4676),
 }
 
 
 def _log_event(shipment_id: str, status: str, location: str, note: str) -> None:
-    """Append a new event row to the shipment events CSV."""
-    event_row = {
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "shipment_id": shipment_id,
-        "status": status,
-        "location": location,
-        "note": note,
-    }
-    # Read existing events, append new row, write back
-    try:
-        events_df = pd.read_csv(EVENTS_PATH)
-    except FileNotFoundError:
-        events_df = pd.DataFrame(columns=["timestamp", "shipment_id", "status", "location", "note"])
-    events_df = pd.concat([events_df, pd.DataFrame([event_row])], ignore_index=True)
-    events_df.to_csv(EVENTS_PATH, index=False)
+    """Append a new event row to the shipment events table."""
+    with get_connection() as conn:
+        conn.execute("""
+            INSERT INTO shipment_events (timestamp, shipment_id, status, location, note)
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            shipment_id,
+            status,
+            location,
+            note
+        ))
+        conn.commit()
 
 
 def load_shipments() -> pd.DataFrame:
-    """Read shipments CSV and add needs_attention column."""
-    df = pd.read_csv(DATA_PATH)
+    """Read shipments from SQLite and add needs_attention column."""
+    with get_connection() as conn:
+        df = pd.read_sql("SELECT * FROM shipments", conn)
     df["needs_attention"] = df["status"].isin(["Delayed", "Missing"])
+    # Alias origin/destination to from/to for backward compatibility
+    df = df.rename(columns={"origin": "from", "destination": "to"})
     return df
 
 
@@ -87,54 +89,66 @@ def filter_shipments(df: pd.DataFrame, status: str = "All", branch: str = "All")
 
 
 def update_shipment_status(shipment_id: str, new_status: str, new_location: str | None = None) -> bool:
-    """Update shipment status, optional location, and timestamp. Write back to CSV."""
-    df = pd.read_csv(DATA_PATH)
-    mask = df["id"] == shipment_id
-    if not mask.any():
-        return False
-    df.loc[mask, "status"] = new_status
-    if new_location is not None:
-        df.loc[mask, "current_location"] = new_location
-    df.loc[mask, "last_updated"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    df.to_csv(DATA_PATH, index=False)
+    """Update shipment status, optional location, and timestamp. Write back to SQLite."""
+    with get_connection() as conn:
+        cursor = conn.execute("SELECT * FROM shipments WHERE id = ?", (shipment_id,))
+        row = cursor.fetchone()
+        if not row:
+            return False
+
+        current_location = new_location if new_location is not None else row["current_location"]
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        conn.execute("""
+            UPDATE shipments
+            SET status = ?, current_location = ?, last_updated = ?
+            WHERE id = ?
+        """, (new_status, current_location, now_str, shipment_id))
+        conn.commit()
 
     # Log the event
-    location_for_log = new_location if new_location is not None else df.loc[mask, "current_location"].values[0]
     _log_event(
         shipment_id=shipment_id,
         status=new_status,
-        location=location_for_log,
-        note=f"Status updated to {new_status} at {location_for_log}"
+        location=current_location,
+        note=f"Status updated to {new_status} at {current_location}"
     )
     return True
 
 
 def add_shipment(supplier: str, origin: str, destination: str, due_date: str) -> str:
     """Add a new shipment with auto-incremented ID. Returns the new ID."""
-    df = pd.read_csv(DATA_PATH)
+    with get_connection() as conn:
+        cursor = conn.execute("SELECT id FROM shipments")
+        existing_ids = [row[0] for row in cursor.fetchall()]
+
     # Extract numeric part from existing IDs (e.g., SHP-101 -> 101)
-    existing_numbers = df["id"].str.extract(r"SHP-(\d+)")[0].astype(int)
-    next_num = existing_numbers.max() + 1 if not existing_numbers.empty else 101
+    existing_numbers = []
+    for sid in existing_ids:
+        if sid.startswith("SHP-"):
+            try:
+                existing_numbers.append(int(sid[4:]))
+            except ValueError:
+                pass
+
+    next_num = max(existing_numbers) + 1 if existing_numbers else 101
     new_id = f"SHP-{next_num}"
 
-    new_row = {
-        "id": new_id,
-        "supplier": supplier,
-        "from": origin,
-        "to": destination,
-        "current_location": f"{origin} Dispatch",
-        "due_date": due_date,
-        "status": "In Transit",
-        "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-    }
-    df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
-    df.to_csv(DATA_PATH, index=False)
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    current_location = f"{origin} Dispatch"
+
+    with get_connection() as conn:
+        conn.execute("""
+            INSERT INTO shipments (id, supplier, origin, destination, current_location, due_date, status, last_updated)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (new_id, supplier, origin, destination, current_location, due_date, "In Transit", now_str))
+        conn.commit()
 
     # Log the event
     _log_event(
         shipment_id=new_id,
         status="In Transit",
-        location=f"{origin} Dispatch",
+        location=current_location,
         note=f"New shipment created from {origin} to {destination}"
     )
     return new_id
@@ -142,17 +156,18 @@ def add_shipment(supplier: str, origin: str, destination: str, due_date: str) ->
 
 def get_shipment_history(shipment_id: str | None = None) -> pd.DataFrame:
     """Return the event log sorted newest-first, optionally filtered by shipment_id."""
-    try:
-        events_df = pd.read_csv(EVENTS_PATH)
-    except FileNotFoundError:
-        return pd.DataFrame(columns=["timestamp", "shipment_id", "status", "location", "note"])
-
-    if shipment_id is not None:
-        events_df = events_df[events_df["shipment_id"] == shipment_id]
-
-    # Sort by timestamp descending (newest first)
-    events_df = events_df.sort_values("timestamp", ascending=False).reset_index(drop=True)
-    return events_df
+    with get_connection() as conn:
+        if shipment_id is not None:
+            df = pd.read_sql(
+                "SELECT * FROM shipment_events WHERE shipment_id = ? ORDER BY timestamp DESC",
+                conn, params=(shipment_id,)
+            )
+        else:
+            df = pd.read_sql(
+                "SELECT * FROM shipment_events ORDER BY timestamp DESC",
+                conn
+            )
+    return df
 
 
 def get_shipment_map_data(df: pd.DataFrame) -> pd.DataFrame:
@@ -256,6 +271,8 @@ if __name__ == "__main__":
     assert len(df) == 8, f"Expected 8 rows, got {len(df)}"
     assert "needs_attention" in df.columns, "needs_attention column missing"
     assert df["needs_attention"].dtype == bool, "needs_attention should be boolean"
+    assert "from" in df.columns, "'from' column missing"
+    assert "to" in df.columns, "'to' column missing"
     print("[PASS] load_shipments works")
 
     # Test get_shipment_kpis
@@ -279,21 +296,23 @@ if __name__ == "__main__":
     print("[PASS] filter_shipments works")
 
     # Test update_shipment_status (read original, modify, verify, restore)
-    original_df = pd.read_csv(DATA_PATH)
-    original_events = pd.read_csv(EVENTS_PATH)
+    with get_connection() as conn:
+        original_df = pd.read_sql("SELECT * FROM shipments", conn)
+        original_events = pd.read_sql("SELECT * FROM shipment_events", conn)
     original_status = original_df.loc[original_df["id"] == "SHP-101", "status"].values[0]
     original_location = original_df.loc[original_df["id"] == "SHP-101", "current_location"].values[0]
 
     result = update_shipment_status("SHP-101", "Found", "Scranton Warehouse")
     assert result is True
 
-    df_updated = pd.read_csv(DATA_PATH)
+    df_updated = load_shipments()
     assert df_updated.loc[df_updated["id"] == "SHP-101", "status"].values[0] == "Found"
     assert df_updated.loc[df_updated["id"] == "SHP-101", "current_location"].values[0] == "Scranton Warehouse"
     print("[PASS] update_shipment_status works")
 
     # Verify event was logged
-    events_after_update = pd.read_csv(EVENTS_PATH)
+    with get_connection() as conn:
+        events_after_update = pd.read_sql("SELECT * FROM shipment_events", conn)
     assert len(events_after_update) == len(original_events) + 1
     new_event = events_after_update.iloc[-1]
     assert new_event["shipment_id"] == "SHP-101"
@@ -301,21 +320,25 @@ if __name__ == "__main__":
     print("[PASS] update_shipment_status logs event")
 
     # Restore original
-    original_df.to_csv(DATA_PATH, index=False)
-    original_events.to_csv(EVENTS_PATH, index=False)
+    with get_connection() as conn:
+        conn.executescript("DELETE FROM shipment_events; DELETE FROM shipment_manifest; DELETE FROM shipments;")
+        original_df.to_sql("shipments", conn, if_exists="append", index=False)
+        original_events.to_sql("shipment_events", conn, if_exists="append", index=False)
+        conn.commit()
 
     # Test update_shipment_status with non-existent ID
     result = update_shipment_status("SHP-999", "Test")
     assert result is False
     print("[PASS] update_shipment_status handles missing ID")
 
-    # Test add_shipment (add then remove to keep CSV clean)
-    original_count = len(pd.read_csv(DATA_PATH))
-    original_events_count = len(pd.read_csv(EVENTS_PATH))
+    # Test add_shipment (add then remove to keep DB clean)
+    with get_connection() as conn:
+        original_count = len(pd.read_sql("SELECT * FROM shipments", conn))
+        original_events_count = len(pd.read_sql("SELECT * FROM shipment_events", conn))
     new_id = add_shipment("Test Supplier", "Test Origin", "Test Destination", "2024-12-30")
     assert new_id == f"SHP-{original_count + 101}"  # SHP-109
 
-    df_after_add = pd.read_csv(DATA_PATH)
+    df_after_add = load_shipments()
     assert len(df_after_add) == original_count + 1
     new_row = df_after_add[df_after_add["id"] == new_id].iloc[0]
     assert new_row["supplier"] == "Test Supplier"
@@ -326,21 +349,28 @@ if __name__ == "__main__":
     print("[PASS] add_shipment works")
 
     # Verify event was logged for new shipment
-    events_after_add = pd.read_csv(EVENTS_PATH)
+    with get_connection() as conn:
+        events_after_add = pd.read_sql("SELECT * FROM shipment_events", conn)
     assert len(events_after_add) == original_events_count + 1
     new_event = events_after_add.iloc[-1]
     assert new_event["shipment_id"] == new_id
     assert new_event["status"] == "In Transit"
     print("[PASS] add_shipment logs event")
 
-    # Restore original CSV (remove test row)
-    original_df.to_csv(DATA_PATH, index=False)
-    original_events.to_csv(EVENTS_PATH, index=False)
+    # Restore original DB (remove test row)
+    with get_connection() as conn:
+        conn.executescript("DELETE FROM shipment_events; DELETE FROM shipment_manifest; DELETE FROM shipments;")
+        original_df.to_sql("shipments", conn, if_exists="append", index=False)
+        original_events.to_sql("shipment_events", conn, if_exists="append", index=False)
+        conn.commit()
 
     # Test get_shipment_history
     history = get_shipment_history()
     assert len(history) >= 10  # At least the seeded events
-    assert list(history.columns) == ["timestamp", "shipment_id", "status", "location", "note"]
+    # Check expected columns exist (id is auto-increment PK)
+    expected_cols = ["timestamp", "shipment_id", "status", "location", "note"]
+    for col in expected_cols:
+        assert col in history.columns, f"Missing column: {col}"
     # Should be sorted newest-first
     assert history["timestamp"].iloc[0] >= history["timestamp"].iloc[1]
     print("[PASS] get_shipment_history works (all)")
@@ -365,8 +395,9 @@ if __name__ == "__main__":
     print("[PASS] get_shipment_map_data works")
 
     # Test simulate_live_event
-    original_df2 = pd.read_csv(DATA_PATH)
-    original_events2 = pd.read_csv(EVENTS_PATH)
+    with get_connection() as conn:
+        original_df2 = pd.read_sql("SELECT * FROM shipments", conn)
+        original_events2 = pd.read_sql("SELECT * FROM shipment_events", conn)
     result = simulate_live_event()
     assert "shipment_id" in result
     assert "new_status" in result
@@ -376,12 +407,16 @@ if __name__ == "__main__":
     print("[PASS] simulate_live_event works")
 
     # Verify event was logged
-    events_after_sim = pd.read_csv(EVENTS_PATH)
+    with get_connection() as conn:
+        events_after_sim = pd.read_sql("SELECT * FROM shipment_events", conn)
     assert len(events_after_sim) == len(original_events2) + 1
     print("[PASS] simulate_live_event logs event")
 
     # Restore original
-    original_df2.to_csv(DATA_PATH, index=False)
-    original_events2.to_csv(EVENTS_PATH, index=False)
+    with get_connection() as conn:
+        conn.executescript("DELETE FROM shipment_events; DELETE FROM shipment_manifest; DELETE FROM shipments;")
+        original_df2.to_sql("shipments", conn, if_exists="append", index=False)
+        original_events2.to_sql("shipment_events", conn, if_exists="append", index=False)
+        conn.commit()
 
     print("\n[SUCCESS] All smoke tests passed!")

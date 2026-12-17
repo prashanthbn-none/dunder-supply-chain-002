@@ -225,3 +225,8 @@ __marimo__/
 
 # Personal notes (local only)
 MY_NOTES.md
+
+# SQLite database files
+data/*.db
+data/*.db-wal
+data/*.db-shm
