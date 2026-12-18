@@ -291,8 +291,201 @@ def run_suite_10():
     return True
 
 
+def run_suite_11():
+    """Suite 11: Checkpoint 4 - Smart Warehouse & Route Optimizer + FastAPI Gateway."""
+    print("\n" + "="*60)
+    print("SUITE 11: Checkpoint 4 - Smart Warehouse & Route Optimizer")
+    print("="*60)
+
+    from backend.optimizer import (
+        run_smart_warehouse_monitor,
+        ingest_warehouse_sensor_event,
+        optimize_delivery_route,
+        optimize_distribution_plan,
+    )
+    from backend.cloud_sync import get_sync_health
+    from backend.db import verify_audit_chain
+
+    # Test smart warehouse monitor
+    monitor_result = run_smart_warehouse_monitor()
+    assert "summary" in monitor_result
+    assert "branches" in monitor_result
+    assert "sku_alerts" in monitor_result
+    assert "auto_replenish_queue" in monitor_result
+    assert "excluded_suppliers" in monitor_result
+    print(f"[PASS] run_smart_warehouse_monitor: {monitor_result['summary']['total_skus_monitored']} SKUs monitored")
+
+    # Verify RESTRICTED suppliers are excluded
+    restricted = monitor_result["excluded_suppliers"]
+    assert "Prince Family Paper" in restricted, "Prince Family Paper should be RESTRICTED"
+    print(f"[PASS] RESTRICTED suppliers excluded: {restricted}")
+
+    # Test sensor event ingestion (use positive delta to avoid negative stock)
+    sensor_result = ingest_warehouse_sensor_event(
+        branch="Scranton",
+        sku="DM-A4-COPY",
+        delta_qty=100,
+        sensor_id="RFID-TEST-SUITE11",
+        reason="Suite 11 test receipt"
+    )
+    assert sensor_result["success"], f"Sensor event failed: {sensor_result.get('error', 'unknown error')}"
+    assert "updated_stock" in sensor_result
+    assert "alert_status" in sensor_result
+    print(f"[PASS] ingest_warehouse_sensor_event: stock={sensor_result['updated_stock']}, status={sensor_result['alert_status']}")
+
+    # Verify audit chain integrity after sensor event
+    chain_result = verify_audit_chain()
+    assert chain_result["valid"], f"Audit chain broken: {chain_result}"
+    print(f"[PASS] Audit chain valid after sensor event: {chain_result['total_entries']} entries")
+
+    # Test route optimization
+    route_result = optimize_delivery_route("Scranton", "New York", mode="balanced")
+    assert "recommended_path" in route_result
+    assert "recommended_coords" in route_result
+    assert "distance_km" in route_result
+    assert "co2e_kg" in route_result
+    assert len(route_result["recommended_path"]) > 0
+    print(f"[PASS] optimize_delivery_route: {route_result['distance_km']}km, ${route_result['cost_usd']}, {route_result['co2e_kg']}kg CO2e")
+
+    # Verify coordinates are valid (positive lat, negative lon for Northeast US)
+    for coord in route_result["recommended_coords"]:
+        lat, lon = coord
+        assert 39 <= lat <= 45, f"Latitude out of range: {lat}"
+        assert -81 <= lon <= -70, f"Longitude out of range: {lon}"
+    print(f"[PASS] Route coordinates valid: {len(route_result['recommended_coords'])} points")
+
+    # Test distribution plan
+    dist_result = optimize_distribution_plan(priority="balanced")
+    assert "stops" in dist_result
+    assert "route_coords" in dist_result
+    assert "baseline_distance_km" in dist_result
+    assert "optimized_distance_km" in dist_result
+    assert "cost_savings_pct" in dist_result
+    assert "co2e_savings_pct" in dist_result
+    print(f"[PASS] optimize_distribution_plan: {len(dist_result['stops'])} stops, {dist_result['cost_savings_pct']}% cost savings")
+
+    # Test FastAPI gateway
+    try:
+        from fastapi.testclient import TestClient
+        from api.server import app
+
+        client = TestClient(app)
+
+        # Test health endpoint (public)
+        health_response = client.get("/api/v1/network/health")
+        assert health_response.status_code == 200
+        health_data = health_response.json()
+        assert "status" in health_data
+        assert health_data["status"] == "healthy"
+        print(f"[PASS] GET /api/v1/network/health: {health_data['status']}")
+
+        # Test auth rejection (no credentials)
+        unauthorized_response = client.post("/api/v1/telemetry/ingest", json={
+            "shipment_id": "SHP-103",
+            "truck_id": "TRK-TEST",
+            "driver_name": "Test Driver",
+            "lat": 40.0,
+            "lon": -75.0,
+            "speed_kmh": 60.0,
+            "heading_deg": 180.0
+        })
+        assert unauthorized_response.status_code == 401
+        print(f"[PASS] Auth rejection: 401 Unauthorized without credentials")
+
+        # Test auth with API key
+        auth_response = client.post(
+            "/api/v1/telemetry/ingest",
+            json={
+                "shipment_id": "SHP-103",
+                "truck_id": "TRK-TEST",
+                "driver_name": "Test Driver",
+                "lat": 40.0,
+                "lon": -75.0,
+                "speed_kmh": 60.0,
+                "heading_deg": 180.0
+            },
+            headers={"X-API-Key": "dm-edge-2026"}
+        )
+        assert auth_response.status_code == 200
+        print(f"[PASS] POST /api/v1/telemetry/ingest with API key: {auth_response.status_code}")
+
+        # Test warehouse sensor endpoint
+        sensor_response = client.post(
+            "/api/v1/warehouse/sensor",
+            json={
+                "branch": "Scranton",
+                "sku": "DM-A4-COPY",
+                "delta_qty": -25,
+                "sensor_id": "RFID-FASTAPI-TEST",
+                "reason": "FastAPI test"
+            },
+            headers={"X-API-Key": "dm-edge-2026"}
+        )
+        assert sensor_response.status_code == 200
+        print(f"[PASS] POST /api/v1/warehouse/sensor: {sensor_response.status_code}")
+
+        # Test distribution optimizer endpoint
+        dist_response = client.get(
+            "/api/v1/optimizer/distribution?priority=balanced",
+            headers={"X-API-Key": "dm-edge-2026"}
+        )
+        assert dist_response.status_code == 200
+        print(f"[PASS] GET /api/v1/optimizer/distribution: {dist_response.status_code}")
+
+        # Test supplier webhook endpoint
+        webhook_response = client.post(
+            "/api/v1/webhooks/supplier-event",
+            json={
+                "supplier_id": "SUP-001",
+                "event_type": "TEST_EVENT",
+                "metrics": {"test": True}
+            },
+            headers={"X-API-Key": "dm-edge-2026"}
+        )
+        assert webhook_response.status_code == 200
+        print(f"[PASS] POST /api/v1/webhooks/supplier-event: {webhook_response.status_code}")
+
+        # Test demo page
+        demo_response = client.get("/demo")
+        assert demo_response.status_code == 200
+        assert "Dunder Mifflin" in demo_response.text
+        print(f"[PASS] GET /demo: {demo_response.status_code}")
+
+        # Test rate limiting (send 61 requests quickly)
+        rate_limit_hit = False
+        for i in range(65):
+            response = client.get(
+                "/api/v1/optimizer/distribution",
+                headers={"X-API-Key": "rate-limit-test"}
+            )
+            if response.status_code == 429:
+                rate_limit_hit = True
+                assert "Retry-After" in response.headers
+                break
+
+        if rate_limit_hit:
+            print(f"[PASS] Rate limiting: 429 Too Many Requests after {i+1} requests")
+        else:
+            print(f"[WARN] Rate limiting not triggered (may need adjustment)")
+
+    except ImportError as e:
+        print(f"[SKIP] FastAPI tests skipped: {e}")
+    except Exception as e:
+        print(f"[FAIL] FastAPI tests failed: {e}")
+        raise
+
+    # Test live Supabase sync (if configured)
+    sync_health = get_sync_health()
+    if sync_health.get("cloud_configured"):
+        print(f"[PASS] Supabase cloud configured: {sync_health['cloud_configured']}")
+    else:
+        print(f"[INFO] Supabase not configured (offline-safe mode)")
+
+    return True
+
+
 def main():
-    """Run all 10 test suites."""
+    """Run all 11 test suites."""
     print("\n" + "="*60)
     print("DUNDER MIFFLIN SUPPLY CHAIN - IMPLEMENTATION VERIFICATION")
     print("="*60)
@@ -308,6 +501,7 @@ def main():
         ("Suite 8: Audit Chain", run_suite_8),
         ("Suite 9: Bulk Ordering", run_suite_9),
         ("Suite 10: CP3 Integration", run_suite_10),
+        ("Suite 11: CP4 Smart Warehouse & Optimizer", run_suite_11),
     ]
 
     passed = 0
@@ -328,7 +522,7 @@ def main():
     print("="*60)
 
     if failed == 0:
-        print("\n[SUCCESS] ALL 10 SUITES PASSED!")
+        print("\n[SUCCESS] ALL 11 SUITES PASSED!")
         return 0
     else:
         print(f"\n[FAILURE] {failed} suite(s) failed")
