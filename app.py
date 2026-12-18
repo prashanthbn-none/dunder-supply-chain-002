@@ -984,18 +984,17 @@ def view_supplier_scorecard(df):
         has_suppliers = False
 
     if has_suppliers:
-        scorecards = suppliers.get_supplier_scorecards()
+        scorecards = suppliers.get_supplier_scorecard()
         if scorecards:
             panel_heading("Supplier Scorecards", f"{len(scorecards)} suppliers")
             sc_rows = []
             for sc in scorecards:
                 sc_rows.append({
-                    "Supplier": sc["supplier"],
-                    "Score": sc["weighted_score"],
+                    "Supplier": sc["supplier_name"],
+                    "Score": sc["score"],
                     "Tier": sc["trust_tier"],
-                    "On-time %": sc.get("on_time_pct", 0),
-                    "Fill rate %": sc.get("fill_rate_pct", 0),
-                    "Quality": sc.get("quality_score", 0),
+                    "OTIF %": sc.get("metrics", {}).get("otif_score", 0),
+                    "Quality": sc.get("metrics", {}).get("quality_score", 0),
                     "Compliance": sc.get("compliance_gate", ""),
                 })
             scdf = pd.DataFrame(sc_rows)
@@ -1031,13 +1030,16 @@ def view_supplier_scorecard(df):
             st.write("")
             if hasattr(suppliers, "get_dual_sourcing_allocation"):
                 panel_heading("Dynamic Dual-Sourcing Calculator", "Risk-adjusted allocation")
-                sku_list = sorted(set(df.supplier))
-                sel_sku = st.selectbox("Supplier for dual-sourcing", sku_list, key="dual_sup")
-                alloc = suppliers.get_dual_sourcing_allocation(sel_sku)
+                sku_list = sorted(set(df.sku)) if "sku" in df.columns else sorted(set(df.supplier))
+                sel_sku = st.selectbox("SKU for dual-sourcing", sku_list, key="dual_sup")
+                total_qty = st.number_input("Total units", min_value=50, value=500, step=50, key="dual_qty")
+                alloc = suppliers.get_dual_sourcing_allocation(sel_sku, int(total_qty))
                 if alloc:
                     ac1, ac2 = st.columns(2)
-                    ac1.metric("Primary allocation", f"{alloc.get('primary_pct', 0)}%", delta=f"${alloc.get('primary_cost', 0):,.0f}")
-                    ac2.metric("Secondary allocation", f"{alloc.get('secondary_pct', 0)}%", delta=f"${alloc.get('secondary_cost', 0):,.0f}")
+                    ac1.metric("Primary allocation", f"{alloc.get('primary_allocation', 0):,} units",
+                               delta=f"{alloc.get('primary_supplier_id', 'N/A')} · {alloc.get('primary_tier', '')}")
+                    ac2.metric("Secondary allocation", f"{alloc.get('secondary_allocation', 0):,} units",
+                               delta=f"{alloc.get('secondary_supplier_id', 'N/A')} · {alloc.get('secondary_tier', '')}")
                     st.caption(alloc.get("rationale", ""))
     else:
         st.info("Supplier scorecard module not yet merged. Showing live shipment summary instead.")
