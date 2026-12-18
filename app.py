@@ -1111,6 +1111,7 @@ def _render_fleet_map(truck, geofences):
         )],
     )
 
+    # Create animation frames for truck movement
     frames = []
     for i in range(num_interp + 1):
         frames.append(go.Frame(
@@ -1124,7 +1125,37 @@ def _render_fleet_map(truck, geofences):
             )],
             name=f"step_{i}",
         ))
+
+    # Set frames and sliders for animation
     fig.frames = frames
+
+    # Add sliders for manual control
+    sliders = [{
+        'active': num_interp,
+        'pad': {'t': 30, 'b': 10},
+        'x': 0.05,
+        'y': 0,
+        'len': 0.9,
+        'xanchor': 'left',
+        'yanchor': 'top',
+        'currentvalue': {
+            'font': {'size': 12, 'color': NAVY},
+            'prefix': 'Frame: ',
+            'visible': True,
+            'xanchor': 'right'
+        },
+        'steps': [{
+            'label': f'Step {i}',
+            'method': 'animate',
+            'args': [[f'step_{i}'], {
+                'mode': 'immediate',
+                'frame': {'duration': 0, 'redraw': True},
+                'transition': {'duration': 0}
+            }]
+        } for i in range(num_interp + 1)]
+    }]
+
+    fig.update_layout(sliders=sliders)
 
     map_toggle = st.toggle("Dark map", key="map_dark", value=state.get("map_dark", False))
     if map_toggle != state.get("map_dark", False):
