@@ -423,11 +423,12 @@ def view_live_fleet(df):
     missing_packages = total_packages - verified_packages
     active_trucks = len(fleet)
 
+    exception_usd = sum(e["impact_score_usd"] for e in exceptions)
     cards([
         ("Active trucks", active_trucks, NAVY, "truck"),
         ("Packages verified", verified_packages, GREEN, "check"),
         ("Packages missing", missing_packages, RED, "alert"),
-        ("Exceptions", len(exceptions), AMBER, "shield"),
+        ("Exceptions", f"${exception_usd:,.0f}", AMBER, "shield"),
     ], max(len(fleet), 1))
 
     st.write("")
@@ -542,20 +543,20 @@ def _render_fleet_map(truck, geofences):
 
     if planned_path:
         fig.add_trace(go.Scattermap(
-            lon=[p[0] for p in planned_path],
-            lat=[p[1] for p in planned_path],
+            lon=[p[1] for p in planned_path],
+            lat=[p[0] for p in planned_path],
             mode="lines",
-            line=dict(color="#CBD5E1", width=2, dash="dash"),
+            line=dict(color="rgba(203,213,225,0.55)", width=2),
             name="Planned route",
             hoverinfo="skip",
         ))
 
     if actual_path:
         fig.add_trace(go.Scattermap(
-            lon=[p[0] for p in actual_path],
-            lat=[p[1] for p in actual_path],
+            lon=[p[1] for p in actual_path],
+            lat=[p[0] for p in actual_path],
             mode="lines",
-            line=dict(color=COBALT, width=3),
+            line=dict(color=COBALT, width=4),
             name="Actual path",
             hoverinfo="skip",
         ))
