@@ -1,6 +1,6 @@
 id,supplier,from,to,current_location,due_date,status,last_updated
 SHP-101,Prince Family Paper,Philadelphia,Scranton,Philadelphia Warehouse,2024-12-15,Missing,2024-12-10 14:30:00
-SHP-102,HammerMill Paper,Utica,Scranton,Utica Dispatch,2024-12-20,Delayed,2024-12-12 09:15:00
+SHP-102,HammerMill Paper,Utica,Scranton,Binghamton Hub,2024-12-20,Delayed,2026-12-17 15:03:08
 SHP-103,Staples Distribution,Stamford,Nashua,Stamford Hub,2024-12-18,In Transit,2024-12-13 11:45:00
 SHP-104,W.B. Mason,Albany,Utica,Albany Distribution Center,2024-12-22,In Transit,2024-12-14 16:20:00
 SHP-105,Prince Family Paper,Philadelphia,Stamford,Philadelphia Warehouse,2024-12-25,Delayed,2024-12-11 08:00:00

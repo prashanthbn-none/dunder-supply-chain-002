@@ -1,21 +1,21 @@
-"""Dunder Mifflin supply chain command center."""
-import base64
-import json
-import math
-import os
-import re
-import sqlite3
-from datetime import date, datetime, timedelta
-from html import escape
+"""Dunder Mifflin | Supply Chain Control Tower."""
 
-import pandas as pd
-import plotly.express as px
-import plotly.graph_objects as go
+import os
+import sqlite3
+import tempfile
+from pathlib import Path
+
 import streamlit as st
-import streamlit.components.v1 as components
+
+st.set_page_config(
+    page_title="Dunder Mifflin | Supply Chain Control Tower",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
 from backend import db
 
+<<<<<<< Updated upstream
 # ── Paper & Ink palette ──────────────────────────────────────────────
 CANVAS   = "#F6F8FB"
 CARD     = "#FFFFFF"
@@ -191,8 +191,40 @@ h3{{font-size:1.05rem!important;padding:0!important}}
 def icon_url(body, size=24):
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">{body}</svg>'
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+=======
+
+@st.cache_resource
+def provision_database():
+    """Protect a pre-Day-2 database from partial initialization and demo resets."""
+    source = db.DB_PATH
+    demo = os.getenv("DUNDER_DEMO") == "1"
+    if source.exists() and not demo:
+        with sqlite3.connect(source.as_uri() + "?mode=ro&immutable=1", uri=True) as conn:
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        conn.close()
+        demo = "truck_telemetry" not in tables
+    if demo or not source.exists():
+        folder = tempfile.TemporaryDirectory(prefix="dunder-day2-")
+        db.DB_PATH = Path(folder.name) / "control-tower.db"
+        db.init_db()
+        return folder
+    return None
 
 
+# Inventory, shipments and telemetry initialize their tables at import time.
+st.session_state.demo_seed = provision_database() is not None
+import ui_components as ui
+>>>>>>> Stashed changes
+
+for key, default in {
+    "auto_sync_enabled": True,
+    "last_sync_result": None,
+    "include_aviation_rfi": False,
+    "selected_shipment_id": "SHP-101",
+}.items():
+    st.session_state.setdefault(key, default)
+
+<<<<<<< Updated upstream
 def render_truck_loader():
     """Pure HTML/CSS/SVG box truck with spinning wheels + scrolling road dashes."""
     st.html("""
@@ -1558,3 +1590,25 @@ try:
     main()
 except (sqlite3.Error, pd.errors.DatabaseError, OSError) as exc:
     st.error(f"Database operation failed. Refresh and check the latest records before retrying. {exc}")
+=======
+ui.inject_paper_ink_css()
+page = st.navigation(
+    {
+        "Operations": [
+            st.Page(ui.FLEET, title="Live Fleet Map", icon=":material/map:", default=True),
+            st.Page(ui.ORDERS, title="Order & Package Tracking", icon=":material/inventory_2:"),
+        ],
+        "Planning & ESG": [
+            st.Page(ui.INVENTORY, title="Inventory & Bulk (s, Q)", icon=":material/show_chart:"),
+            st.Page(ui.CARBON, title="Sustainability & Carbon", icon=":material/eco:"),
+        ],
+        "Enterprise Hub": [
+            st.Page(ui.ROADMAP, title="Supplier Readiness", icon=":material/hub:"),
+        ],
+    },
+    position="top",
+)
+with st.sidebar:
+    ui.render_sidebar()
+page.run()
+>>>>>>> Stashed changes

@@ -13,8 +13,13 @@ base = "light"
 borderColor = "#E2E8F0"
 showWidgetBorder = true
 baseRadius = "medium"
+<<<<<<< Updated upstream
 primaryColor = "#2563EB"
 backgroundColor = "#F6F8FB"
+=======
+primaryColor = "#1D4ED8"
+backgroundColor = "#F8FAFC"
+>>>>>>> Stashed changes
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#0F172A"
 font = "sans serif"

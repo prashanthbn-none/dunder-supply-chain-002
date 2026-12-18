@@ -9,3 +9,4 @@ timestamp,shipment_id,status,location,note
 2024-12-13 11:45:00,SHP-103,In Transit,Stamford Hub,Shipment SHP-103 in transit at Stamford Hub
 2024-12-14 13:25:00,SHP-107,In Transit,Stamford Hub,Shipment SHP-107 in transit at Stamford Hub
 2024-12-14 16:20:00,SHP-104,In Transit,Albany Distribution Center,Shipment SHP-104 in transit at Albany Distribution Center
+2026-12-17 15:03:08,SHP-102,Delayed,Binghamton Hub,Status updated to Delayed at Binghamton Hub
