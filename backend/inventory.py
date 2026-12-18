@@ -328,17 +328,13 @@ def create_restock_shipment(branch: str, sku: str, qty: int, supplier: str) -> s
     """
     from .shipments import add_shipment
 
-    # Find origin for this supplier (simplified mapping)
-    supplier_origins = {
-        "Prince Family Paper": "Philadelphia",
-        "HammerMill Paper": "Utica",
-        "Staples Distribution": "Stamford",
-        "W.B. Mason": "Albany",
-    }
-    origin = supplier_origins.get(supplier, "Philadelphia")
+    # Reverted CP2 static supplier/fixed lead-time assumption ahead of CP3 Supplier Scorecard
+    # TODO(CP3): Replace with dynamic supplier origin lookup from Supplier Scorecard (OTIF, lead-time variance, cargo integrity)
+    origin = "Philadelphia"  # Temporary fallback stub
 
-    # Due date = today + lead time (default 7 days)
-    due_date = (date.today() + timedelta(days=7)).isoformat()
+    # Reverted CP2 fixed 7-day lead-time default ahead of CP3 Supplier Scorecard
+    # TODO(CP3): Replace with supplier-specific lead-time from Scorecard (validated delivery performance)
+    due_date = (date.today() + timedelta(days=7)).isoformat()  # Temporary fallback stub
 
     # Create the shipment
     shipment_id = add_shipment(supplier, origin, branch, due_date)
@@ -475,8 +471,8 @@ def simulate_usage_day() -> dict:
 def compute_advanced_inventory_metrics(
     sku: str,
     branch: str,
-    lead_time_mean: float = 7.0,
-    lead_time_std: float = 1.5,
+    lead_time_mean: float = 7.0,  # Reverted CP2 fixed lead-time default ahead of CP3 Supplier Scorecard (temporary fallback)
+    lead_time_std: float = 1.5,   # Reverted CP2 fixed lead-time default ahead of CP3 Supplier Scorecard (temporary fallback)
     service_level: float = 0.95
 ) -> dict:
     """
@@ -495,6 +491,8 @@ def compute_advanced_inventory_metrics(
         - adi: Average Demand Interval
         - cv2: Coefficient of variation squared
     """
+    # Reverted CP2 fixed lead-time defaults (7.0/1.5) ahead of CP3 Supplier Scorecard
+    # TODO(CP3): Replace with supplier-specific lead-time mean/std from Scorecard (validated delivery performance, variance, cargo integrity)
     with get_connection() as conn:
         inv_row = conn.execute("""
             SELECT * FROM inventory WHERE branch = ? AND sku = ?
@@ -1009,15 +1007,15 @@ def _dispatch_bulk_order_shipment(conn, po_id: str, sku: str, allocations: Dict[
     nums = [int(s.split("-")[1]) for s in existing_ids if "-" in s and s.split("-")[1].isdigit()]
     shipment_id = f"SHP-{(max(nums) + 1) if nums else 109}"
 
-    supplier_origins = {
-        "Prince Family Paper": "Philadelphia",
-        "HammerMill Paper": "Utica",
-        "Staples Distribution": "Stamford",
-        "W.B. Mason": "Albany",
-    }
-    origin = supplier_origins.get(supplier, "Philadelphia")
+    # Reverted CP2 static supplier/fixed lead-time assumption ahead of CP3 Supplier Scorecard
+    # TODO(CP3): Replace with dynamic supplier origin lookup from Supplier Scorecard (OTIF, lead-time variance, cargo integrity)
+    origin = "Philadelphia"  # Temporary fallback stub
+
     primary_dest = max(allocations.items(), key=lambda kv: kv[1])[0]
-    due_date = (date.today() + timedelta(days=5)).isoformat()
+
+    # Reverted CP2 fixed 5-day lead-time default ahead of CP3 Supplier Scorecard
+    # TODO(CP3): Replace with supplier-specific lead-time from Scorecard (validated delivery performance)
+    due_date = (date.today() + timedelta(days=5)).isoformat()  # Temporary fallback stub
     now_local = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     conn.execute("""
