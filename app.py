@@ -18,18 +18,25 @@ from backend import db
 import urllib.request
 import urllib.error
 
-# ── Paper & Ink palette ──────────────────────────────────────────────
-CANVAS   = "#F6F8FB"
+# ── Enterprise Design System Palette ─────────────────────────────────
+CANVAS   = "#F8FAFC"  # Cloud White
 CARD     = "#FFFFFF"
 BORDER   = "#E2E8F0"
-NAVY     = "#0F172A"
-COBALT   = "#2563EB"
-SEMANTIC = {"green": "#059669", "amber": "#D97706", "red": "#DC2626"}
-RED, AMBER, BLUE, GREEN = SEMANTIC["red"], SEMANTIC["amber"], COBALT, SEMANTIC["green"]
+NAVY     = "#0F172A"  # Midnight Navy
+BLUE     = "#2563EB"  # Royal Blue
+EMERALD  = "#10B981"  # Emerald Green
+AMBER    = "#F59E0B"  # Amber
+CRIMSON  = "#EF4444"  # Crimson Red
+
+# Legacy aliases for compatibility
+COBALT = BLUE
+SEMANTIC = {"green": EMERALD, "amber": AMBER, "red": CRIMSON}
+RED, AMBER, BLUE, GREEN = CRIMSON, AMBER, BLUE, EMERALD
+
 STATUS = {"Missing": RED, "Delayed": AMBER, "In Transit": BLUE, "Delivered": GREEN}
 RISK = {"Critical": RED, "Warning": AMBER, "Healthy": GREEN}
-SURFACE = {NAVY: "#E9EFF7", RED: "#FEE4E2", AMBER: "#FEF0C7", BLUE: "#DBEAFE", GREEN: "#D1FADF"}
-FILL = {NAVY: NAVY, RED: RED, AMBER: AMBER, BLUE: COBALT, GREEN: GREEN}
+SURFACE = {NAVY: "#E9EFF7", RED: "#FEE2E2", AMBER: "#FEF3C7", BLUE: "#DBEAFE", GREEN: "#D1FAE5"}
+FILL = {NAVY: NAVY, RED: RED, AMBER: AMBER, BLUE: BLUE, GREEN: GREEN}
 MARKERS = {status: FILL[ink] for status, ink in STATUS.items()}
 state = st.session_state
 
@@ -38,154 +45,585 @@ VIEWS = ["Live Fleet & Map", "Orders & Package Forensics", "Inventory & Bulk (s,
          "AI Co-Pilot & HITL", "Carbon & UN SDGs"]
 ROLES = ["Logistics Manager", "Warehouse Ops", "Security Analyst", "Exec Viewer"]
 
-# ── Paper & Ink CSS ──────────────────────────────────────────────────
+# ── Premium Enterprise Design System CSS ─────────────────────────────
 st.html(f"""
 <style>
-/* ── global chrome ── */
-.stMainBlockContainer{{max-width:1560px;padding:1.4rem 2.5% 3rem}}
-[data-testid=stHeader]{{background:transparent;height:0}}
-[data-testid=stAppViewContainer]{{background:{CANVAS}}}
-[data-testid=stSidebar]{{background:{NAVY}!important;border-right:none}}
-[data-testid=stSidebarUserContent]{{padding:1rem .75rem}}
-[data-testid=stSidebar] *{{color:#CBD5E1!important}}
-[data-testid=stSidebar] hr{{border-color:#1E293B}}
-[data-testid=stSidebar] .stMarkdown p,[data-testid=stSidebar] label,
-[data-testid=stSidebar] .stSelectbox label,[data-testid=stSidebar] .stCaptionContainer p{{color:#94A3B8!important}}
+/* ── Import Inter font ── */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-/* ── sidebar nav radio → full-width pill buttons ── */
-[data-testid=stSidebar] .stRadio>label{{display:none}}
-[data-testid=stSidebar] .stRadio [role=radiogroup]{{display:flex;flex-direction:column;gap:2px}}
-[data-testid=stSidebar] .stRadio [role=radiogroup] label{{
-  display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:8px;
-  cursor:pointer;font-size:13.5px;font-weight:500;color:#94A3B8!important;
-  transition:all .15s;margin:0;width:100%}}
-[data-testid=stSidebar] .stRadio [role=radiogroup] label:hover{{background:#1E293B;color:#E2E8F0!important}}
+/* ── Global Typography ── */
+* {{
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}}
+h1, h2, h3, h4, h5, h6 {{
+  font-family: 'Inter', sans-serif;
+  letter-spacing: -0.02em;
+  color: {NAVY};
+  font-weight: 700;
+}}
+h1 {{ font-size: 1.75rem; padding: 0.5rem 0; }}
+h2 {{ font-size: 1.35rem; padding: 0.4rem 0; }}
+h3 {{ font-size: 1.1rem; padding: 0.3rem 0; }}
+
+/* ── Global Layout ── */
+.stMainBlockContainer {{
+  max-width: 1600px;
+  padding: 1.5rem 3% 3rem;
+}}
+[data-testid=stHeader] {{
+  background: transparent;
+  height: 0;
+}}
+[data-testid=stAppViewContainer] {{
+  background: {CANVAS};
+}}
+
+/* ── Premium Sidebar ── */
+[data-testid=stSidebar] {{
+  background: {NAVY} !important;
+  border-right: none;
+  box-shadow: 2px 0 8px rgba(15, 23, 42, 0.08);
+}}
+[data-testid=stSidebarUserContent] {{
+  padding: 1.25rem 1rem;
+}}
+[data-testid=stSidebar] * {{
+  color: #CBD5E1 !important;
+}}
+[data-testid=stSidebar] hr {{
+  border-color: #1E293B;
+  margin: 1rem 0;
+}}
+
+/* Sidebar Section Headers */
+[data-testid=stSidebar] .stMarkdown p {{
+  color: #94A3B8 !important;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}}
+
+/* ── Navigation Radio → Premium Pill Buttons ── */
+[data-testid=stSidebar] .stRadio > label {{
+  display: none;
+}}
+[data-testid=stSidebar] .stRadio [role=radiogroup] {{
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}}
+[data-testid=stSidebar] .stRadio [role=radiogroup] label {{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #CBD5E1 !important;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  margin: 0;
+  width: 100%;
+  border: 1px solid transparent;
+}}
+[data-testid=stSidebar] .stRadio [role=radiogroup] label:hover {{
+  background: #1E293B;
+  color: #F1F5F9 !important;
+  border-color: #334155;
+  transform: translateX(2px);
+}}
 [data-testid=stSidebar] .stRadio [aria-checked=true] label,
 [data-testid=stSidebar] .stRadio [data-checked=true] label,
-[data-testid=stSidebar] .stRadio label:has(input:checked){{
-  background:{COBALT}!important;color:#FFFFFF!important;font-weight:600}}
-
-/* ── sidebar buttons ── */
-[data-testid=stSidebar] .stButton button{{
-  background:#1E293B;border:1px solid #334155;color:#CBD5E1;border-radius:8px;
-  font-size:13px;padding:7px 12px;width:100%;justify-content:flex-start}}
-[data-testid=stSidebar] .stButton button:hover{{background:#334155;border-color:#475569}}
-
-/* ── sidebar expanders ── */
-[data-testid=stSidebar] [data-testid=stExpander] details{{border-color:#1E293B;background:#0F172A}}
-[data-testid=stSidebar] [data-testid=stExpander] summary{{padding:10px 12px}}
-[data-testid=stSidebar] [data-testid=stExpander] summary p{{font-weight:550;font-size:13px}}
-[data-testid=stSidebar] [data-testid=stExpander] [data-testid=stExpanderContent]{{padding:8px 12px}}
-
-/* ── sidebar RBAC select ── */
-[data-testid=stSidebar] .stSelectbox>div>div{{background:#1E293B;border-color:#334155;border-radius:8px}}
-
-/* ── cards ── */
-[data-testid=stVerticalBlockBorderWrapper]{{background:{CARD};border-radius:10px;
-  border:1px solid {BORDER};box-shadow:0 1px 3px #0F172A0A}}
-h1,h2,h3{{letter-spacing:-.035em!important;color:{NAVY}}}
-h1{{font-size:1.55rem!important;padding:0!important}}
-h3{{font-size:1.05rem!important;padding:0!important}}
-
-/* ── KPI cards (executive polish) ── */
-.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}}
-.kpi{{padding:14px 16px;background:{CARD};border:1px solid {BORDER};border-radius:10px;
-  box-shadow:0 1px 2px #0F172A0A;transition:box-shadow .15s;min-height:88px;display:flex;flex-direction:column;justify-content:space-between}}
-.kpi:hover{{box-shadow:0 2px 8px #0F172A0F}}
-.kpi strong{{display:block;font-size:24px;letter-spacing:-.03em;font-weight:700;
-  margin-top:6px;font-variant-numeric:tabular-nums;color:var(--ink);line-height:1.2}}
-.kpi .label{{font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:.04em;
-  display:flex;align-items:center;justify-content:space-between}}
-.kpi .rail{{height:3px;background:#EEF2F7;border-radius:6px;overflow:hidden;margin-top:8px}}
-.kpi .rail div{{height:100%;border-radius:6px}}
-.kpi.summary{{background:{NAVY};border-color:{NAVY}}}
-.summary .label{{color:#94A3B8}}.summary strong{{color:white}}
-
-/* ── status pills & badges (executive polish) ── */
-.pill{{font-size:11px;font-weight:600;padding:3px 9px;border-radius:16px;white-space:nowrap;letter-spacing:.02em}}
-.dot{{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px}}
-
-/* ── shipment route cards ── */
-.route-card{{display:flex;align-items:center;gap:12px;padding:12px 14px;
-  background:{CARD};border:1px solid {BORDER};border-radius:10px;margin-bottom:8px;
-  cursor:pointer;transition:all .15s}}
-.route-card:hover{{border-color:{COBALT};box-shadow:0 2px 8px #2563EB15}}
-.route-card.active{{border-color:{COBALT};background:#EFF6FF}}
-.route-card .info{{flex:1;min-width:0}}
-.route-card .info b{{display:block;font-size:13.5px;color:{NAVY};margin-bottom:2px}}
-.route-card .info small{{font-size:12px;color:#64748B}}
-.route-card .eta{{font-size:12px;font-weight:650;padding:3px 8px;border-radius:6px;white-space:nowrap}}
-.route-card .eta.ok{{background:#ECFDF5;color:{SEMANTIC["green"]}}}
-.route-card .eta.stalled{{background:#FEF2F2;color:{SEMANTIC["red"]}}}
-.route-card .eta.transit{{background:#EFF6FF;color:{COBALT}}}
-
-/* ── exception cards ── */
-.exc-card{{padding:10px 14px;border-radius:9px;margin-bottom:6px;font-size:13px;line-height:1.5}}
-.exc-card.critical{{background:#FEF2F2;border:1px solid #FECACA;border-left:3px solid {SEMANTIC["red"]};color:#991B1B}}
-.exc-card.high{{background:#FFFBEB;border:1px solid #FDE68A;border-left:3px solid {SEMANTIC["amber"]};color:#92400E}}
-.exc-card b{{margin-right:8px}}
-
-/* ── warehouse strip ── */
-.wh-strip{{display:flex;gap:8px;flex-wrap:wrap}}
-.wh-card{{flex:1;min-width:120px;padding:10px 12px;background:{CARD};
-  border:1px solid {BORDER};border-radius:10px;text-align:center}}
-.wh-card .name{{font-size:13px;font-weight:600;color:{NAVY};margin-bottom:4px}}
-.wh-card .risk{{font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;display:inline-block}}
-.wh-card .risk.Healthy{{background:#ECFDF5;color:{SEMANTIC["green"]}}}
-.wh-card .risk.Warning{{background:#FFFBEB;color:{SEMANTIC["amber"]}}}
-.wh-card .risk.Critical{{background:#FEF2F2;color:{SEMANTIC["red"]}}}
-
-/* ── live status strip (compact executive style) ── */
-.live-strip{{display:flex;align-items:center;gap:14px;padding:7px 14px;
-  background:{CARD};border:1px solid {BORDER};border-radius:8px;
-  font-size:12px;color:#64748B;margin-bottom:12px;flex-wrap:nowrap;overflow-x:auto}}
-.live-strip .indicator{{display:flex;align-items:center;gap:5px;white-space:nowrap}}
-.live-strip .live-dot{{width:6px;height:6px;border-radius:50%;background:{SEMANTIC["green"]};
-  box-shadow:0 0 0 2px #D1FAE5}}
-.live-strip .live-dot.warn{{background:{SEMANTIC["amber"]};box-shadow:0 0 0 2px #FEF3C7}}
-.live-strip .live-dot.err{{background:{SEMANTIC["red"]};box-shadow:0 0 0 2px #FEE2E2}}
-
-/* ── notice ── */
-.notice{{border:1px solid #FECACA;border-left:4px solid {SEMANTIC["red"]};
-  background:#FFF5F5;color:#991B1B;font-size:14px;padding:12px 16px;
-  border-radius:10px;overflow-wrap:anywhere}}
-.warn{{background:#FFFBEB;border-color:#FDE68A;border-left-color:{SEMANTIC["amber"]};color:#92400E}}
-
-/* ── tables ── */
-[data-testid=stDataFrame]{{border-radius:10px;overflow:hidden}}
-
-/* ── itinerary ── */
-.itinerary{{display:flex;flex-wrap:wrap;align-items:center;gap:18px;padding:16px 18px;
-  background:#F1F5F9;border-radius:10px;font-size:14px;margin-bottom:8px;overflow-wrap:anywhere}}
-.itinerary small{{display:block;color:#64748B;font-size:12px;margin-bottom:3px}}
-.itinerary .leg{{flex:1;min-width:105px}}
-.itinerary .arrow{{color:#94A3B8}}
-
-/* ── events ── */
-.event{{border-left:2px solid {BORDER};padding:0 0 18px 15px;align-items:flex-start;
-  display:flex;gap:12px}}
-.event small{{color:#64748B}}.event div{{overflow-wrap:anywhere}}
-.event .pill{{margin-top:2px}}
-
-/* ── rows ── */
-.row{{display:flex;align-items:center;gap:12px;font-size:14px;color:#64748B;
-  font-weight:500;padding:5px 3px}}
-.row b{{margin-left:auto;color:{NAVY}}}
-
-/* ── panel headings ── */
-.panelhead{{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}}
-.panelhead b{{letter-spacing:-.02em;font-size:16px;color:{NAVY}}}
-.panelhead span{{font-size:12px;color:#64748B;background:#F1F5F9;padding:4px 9px;border-radius:7px}}
-
-/* ── truck loader ── */
-.truck-loader{{display:flex;align-items:center;justify-content:center;gap:16px;padding:40px 0}}
-
-@media(max-width:900px){{
-  .stMainBlockContainer{{padding-inline:14px}}
-  .cards{{grid-template-columns:1fr 1fr}}
-  .wh-strip{{flex-direction:column}}
+[data-testid=stSidebar] .stRadio label:has(input:checked) {{
+  background: linear-gradient(135deg, {BLUE} 0%, #1D4ED8 100%) !important;
+  color: #FFFFFF !important;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
+  border-color: {BLUE};
 }}
-@media(prefers-reduced-motion:reduce){{.kpi{{transition:none!important}}}}
+
+/* ── Sidebar Buttons ── */
+[data-testid=stSidebar] .stButton button {{
+  background: #1E293B;
+  border: 1px solid #334155;
+  color: #CBD5E1;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 14px;
+  width: 100%;
+  justify-content: flex-start;
+  transition: all 0.2s ease;
+}}
+[data-testid=stSidebar] .stButton button:hover {{
+  background: #334155;
+  border-color: #475569;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}}
+
+/* ── Sidebar Expanders ── */
+[data-testid=stSidebar] [data-testid=stExpander] details {{
+  border-color: #1E293B;
+  background: #0F172A;
+  border-radius: 8px;
+}}
+[data-testid=stSidebar] [data-testid=stExpander] summary {{
+  padding: 11px 14px;
+}}
+[data-testid=stSidebar] [data-testid=stExpander] summary p {{
+  font-weight: 600;
+  font-size: 13px;
+}}
+[data-testid=stSidebar] [data-testid=stExpander] [data-testid=stExpanderContent] {{
+  padding: 10px 14px;
+}}
+
+/* ── Sidebar RBAC Select ── */
+[data-testid=stSidebar] .stSelectbox > div > div {{
+  background: #1E293B;
+  border-color: #334155;
+  border-radius: 8px;
+}}
+
+/* ── Premium Cards ── */
+[data-testid=stVerticalBlockBorderWrapper] {{
+  background: {CARD};
+  border-radius: 12px;
+  border: 1px solid {BORDER};
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}}
+[data-testid=stVerticalBlockBorderWrapper]:hover {{
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+}}
+
+/* ── Premium KPI Cards ── */
+.cards {{
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+  margin-bottom: 1.5rem;
+}}
+.kpi {{
+  padding: 16px 18px;
+  background: {CARD};
+  border: 1px solid {BORDER};
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+}}
+.kpi::before {{
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 100%;
+  background: var(--ink);
+  opacity: 0.8;
+}}
+.kpi:hover {{
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
+  transform: translateY(-2px);
+}}
+.kpi strong {{
+  display: block;
+  font-size: 28px;
+  letter-spacing: -0.03em;
+  font-weight: 800;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  line-height: 1.1;
+}}
+.kpi .label {{
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748B;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}}
+.kpi .rail {{
+  height: 4px;
+  background: #EEF2F7;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-top: 10px;
+}}
+.kpi .rail div {{
+  height: 100%;
+  border-radius: 8px;
+  transition: width 0.3s ease;
+}}
+.kpi.summary {{
+  background: linear-gradient(135deg, {NAVY} 0%, #1E293B 100%);
+  border-color: {NAVY};
+}}
+.summary .label {{
+  color: #94A3B8;
+}}
+.summary strong {{
+  color: white;
+}}
+
+/* ── Premium Status Pills & Badges ── */
+.pill {{
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 12px;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}}
+.dot {{
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 6px;
+}}
+
+/* ── Premium Route Cards ── */
+.route-card {{
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  background: {CARD};
+  border: 1px solid {BORDER};
+  border-radius: 10px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}}
+.route-card:hover {{
+  border-color: {BLUE};
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.15);
+  transform: translateX(3px);
+}}
+.route-card.active {{
+  border-color: {BLUE};
+  background: #EFF6FF;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.2);
+}}
+.route-card .info {{
+  flex: 1;
+  min-width: 0;
+}}
+.route-card .info b {{
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: {NAVY};
+  margin-bottom: 3px;
+}}
+.route-card .info small {{
+  font-size: 12px;
+  color: #64748B;
+}}
+.route-card .eta {{
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+}}
+.route-card .eta.ok {{
+  background: #D1FAE5;
+  color: {EMERALD};
+}}
+.route-card .eta.stalled {{
+  background: #FEE2E2;
+  color: {CRIMSON};
+}}
+.route-card .eta.transit {{
+  background: #DBEAFE;
+  color: {BLUE};
+}}
+
+/* ── Premium Exception Cards ── */
+.exc-card {{
+  padding: 12px 16px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  transition: transform 0.2s ease;
+}}
+.exc-card:hover {{
+  transform: translateX(2px);
+}}
+.exc-card.critical {{
+  background: #FEE2E2;
+  border: 1px solid #FECACA;
+  border-left: 4px solid {CRIMSON};
+  color: #991B1B;
+}}
+.exc-card.high {{
+  background: #FEF3C7;
+  border: 1px solid #FDE68A;
+  border-left: 4px solid {AMBER};
+  color: #92400E;
+}}
+.exc-card b {{
+  margin-right: 8px;
+  font-weight: 700;
+}}
+
+/* ── Premium Warehouse Strip ── */
+.wh-strip {{
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}}
+.wh-card {{
+  flex: 1;
+  min-width: 130px;
+  padding: 12px 14px;
+  background: {CARD};
+  border: 1px solid {BORDER};
+  border-radius: 10px;
+  text-align: center;
+  transition: all 0.2s ease;
+}}
+.wh-card:hover {{
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+}}
+.wh-card .name {{
+  font-size: 13px;
+  font-weight: 600;
+  color: {NAVY};
+  margin-bottom: 6px;
+}}
+.wh-card .risk {{
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 8px;
+  display: inline-block;
+}}
+.wh-card .risk.Healthy {{
+  background: #D1FAE5;
+  color: {EMERALD};
+}}
+.wh-card .risk.Warning {{
+  background: #FEF3C7;
+  color: {AMBER};
+}}
+.wh-card .risk.Critical {{
+  background: #FEE2E2;
+  color: {CRIMSON};
+}}
+
+/* ── Premium Live Status Strip ── */
+.live-strip {{
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 9px 16px;
+  background: {CARD};
+  border: 1px solid {BORDER};
+  border-radius: 10px;
+  font-size: 12px;
+  color: #64748B;
+  margin-bottom: 14px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}}
+.live-strip .indicator {{
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}}
+.live-strip .live-dot {{
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: {EMERALD};
+  box-shadow: 0 0 0 3px #D1FAE5;
+  animation: pulse 2s ease-in-out infinite;
+}}
+.live-strip .live-dot.warn {{
+  background: {AMBER};
+  box-shadow: 0 0 0 3px #FEF3C7;
+}}
+.live-strip .live-dot.err {{
+  background: {CRIMSON};
+  box-shadow: 0 0 0 3px #FEE2E2;
+}}
+@keyframes pulse {{
+  0%, 100% {{ opacity: 1; }}
+  50% {{ opacity: 0.6; }}
+}}
+
+/* ── Premium Notices ── */
+.notice {{
+  border: 1px solid #FECACA;
+  border-left: 4px solid {CRIMSON};
+  background: #FEF2F2;
+  color: #991B1B;
+  font-size: 14px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 1px 3px rgba(220, 38, 38, 0.1);
+}}
+.warn {{
+  background: #FFFBEB;
+  border-color: #FDE68A;
+  border-left-color: {AMBER};
+  color: #92400E;
+}}
+
+/* ── Premium Tables ── */
+[data-testid=stDataFrame] {{
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}}
+
+/* ── Premium Itinerary ── */
+.itinerary {{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 20px;
+  background: #F1F5F9;
+  border-radius: 10px;
+  font-size: 14px;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+  border: 1px solid {BORDER};
+}}
+.itinerary small {{
+  display: block;
+  color: #64748B;
+  font-size: 12px;
+  margin-bottom: 4px;
+  font-weight: 500;
+}}
+.itinerary .leg {{
+  flex: 1;
+  min-width: 110px;
+}}
+.itinerary .arrow {{
+  color: #94A3B8;
+  font-size: 16px;
+}}
+
+/* ── Premium Events ── */
+.event {{
+  border-left: 3px solid {BORDER};
+  padding: 0 0 20px 18px;
+  align-items: flex-start;
+  display: flex;
+  gap: 14px;
+  transition: border-color 0.2s ease;
+}}
+.event:hover {{
+  border-left-color: {BLUE};
+}}
+.event small {{
+  color: #64748B;
+}}
+.event div {{
+  overflow-wrap: anywhere;
+}}
+.event .pill {{
+  margin-top: 3px;
+}}
+
+/* ── Premium Rows ── */
+.row {{
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 14px;
+  color: #64748B;
+  font-weight: 500;
+  padding: 7px 4px;
+  border-bottom: 1px solid #F1F5F9;
+}}
+.row:last-child {{
+  border-bottom: none;
+}}
+.row b {{
+  margin-left: auto;
+  color: {NAVY};
+  font-weight: 700;
+}}
+
+/* ── Premium Panel Headings ── */
+.panelhead {{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}}
+.panelhead b {{
+  letter-spacing: -0.02em;
+  font-size: 17px;
+  color: {NAVY};
+  font-weight: 700;
+}}
+.panelhead span {{
+  font-size: 12px;
+  color: #64748B;
+  background: #F1F5F9;
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-weight: 500;
+}}
+
+/* ── Premium Truck Loader ── */
+.truck-loader {{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 48px 0;
+}}
+
+/* ── Responsive Design ── */
+@media (max-width: 900px) {{
+  .stMainBlockContainer {{
+    padding-inline: 16px;
+  }}
+  .cards {{
+    grid-template-columns: 1fr 1fr;
+  }}
+  .wh-strip {{
+    flex-direction: column;
+  }}
+}}
+
+@media (prefers-reduced-motion: reduce) {{
+  .kpi, .route-card, .exc-card, .wh-card {{
+    transition: none !important;
+  }}
+}}
 </style>
 """)
 
@@ -312,7 +750,7 @@ def done(message, shipment=None):
 
 def panel_heading(title, detail):
     st.html(f'<div class="panelhead"><b role="heading" aria-level="3">{escape(title)}</b>'
-            f'<span>{escape(detail)}</span></div>')
+            f'<span style="background:#F1F5F9;color:#64748B;padding:5px 12px;border-radius:8px;font-size:12px;font-weight:500">{escape(detail)}</span></div>')
 
 
 def itinerary(row):
@@ -333,35 +771,49 @@ def show_shipment(sid=None):
 # ── Sidebar: brand, nav, RBAC, simulators ────────────────────────────
 def sidebar(df):
     with st.sidebar:
+        # Premium branding with logo
         logo = icon_url("""
         <rect width="40" height="40" rx="10" fill="#2563EB"/>
         <path d="M7 24l13 6 13-6v4l-13 6-13-6z" fill="#91aed5"/>
         <path d="M7 17l13 6 13-6v4l-13 6-13-6z" fill="#c9dbf2"/>
         <path d="M6 13l14-7 14 7-14 7z" fill="white"/>""", 40)
-        st.html(f"""<div style="display:flex;align-items:center;gap:10px;padding:4px 4px 12px">
-        <img src="{logo}" width="36" height="36" alt="">
-        <div><div style="font-weight:800;letter-spacing:-.04em;font-size:16px;color:#F1F5F9">Dunder Mifflin</div>
-        <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:.1em">Paper Company</div></div></div>""")
+        st.html(f"""<div style="display:flex;align-items:center;gap:12px;padding:6px 4px 14px">
+        <img src="{logo}" width="38" height="38" alt="Dunder Mifflin Logo" style="border-radius:10px">
+        <div>
+          <div style="font-weight:800;letter-spacing:-.03em;font-size:17px;color:#F1F5F9;line-height:1.2">Dunder Mifflin</div>
+          <div style="font-size:10px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:.08em;margin-top:2px">Supply Chain Control Tower</div>
+        </div></div>""")
         st.divider()
 
-        st.html('<div style="font-size:10.5px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.1em;padding:0 4px 6px">Navigation</div>')
-        view = st.radio("view", VIEWS, key="nav_view", label_visibility="collapsed")
+        # Navigation with icons
+        nav_icons = {{
+            "Live Fleet & Map": "🚛",
+            "Orders & Package Forensics": "📦",
+            "Inventory & Bulk (s, Q)": "📊",
+            "Supplier Scorecard (CP3)": "⭐",
+            "Smart Warehouse & Routes (CP4)": "🏭",
+            "ML Models & Diagnostics": "🤖",
+            "AI Co-Pilot & HITL": "🧠",
+            "Carbon & UN SDGs": "🌱"
+        }}
+        st.html('<div style="font-size:10.5px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.08em;padding:0 4px 8px">Navigation</div>')
+        view = st.radio("view", VIEWS, key="nav_view", label_visibility="collapsed", format_func=lambda x: f"{nav_icons.get(x, '📋')}  {x}")
 
         # Networks gateway status probe (non-blocking, 0.4s timeout)
         try:
             gateway_req = urllib.request.Request("http://localhost:8000/api/v1/network/health", method="GET")
             with urllib.request.urlopen(gateway_req, timeout=0.4) as gateway_resp:
-                gateway_status = f'Gateway: <span style="color:#059669;font-weight:600">LIVE</span>'
+                gateway_status = f'<span style="color:#10B981;font-weight:600">● Gateway: LIVE</span>'
         except Exception:
-            gateway_status = f'Gateway: <span style="color:#64748B;font-weight:600">STANDBY</span>'
-        st.html(f'<div style="font-size:12px;color:#94A3B8;padding:4px 4px 8px">{gateway_status}</div>')
+            gateway_status = f'<span style="color:#64748B;font-weight:600">○ Gateway: STANDBY</span>'
+        st.html(f'<div style="font-size:11.5px;color:#94A3B8;padding:6px 4px 10px">{gateway_status}</div>')
 
         st.divider()
-        st.html('<div style="font-size:10.5px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.1em;padding:0 4px 6px">Access Role</div>')
+        st.html('<div style="font-size:10.5px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.08em;padding:0 4px 8px">Access Role (RBAC)</div>')
         role = st.selectbox("role", ROLES, key="nav_role", label_visibility="collapsed")
 
         st.divider()
-        with st.expander("Live Demo Simulators", icon=":material/bolt:", expanded=False):
+        with st.expander("⚡ Live Demo Simulators", expanded=False):
             sim_ship = st.selectbox("Shipment", df.id.tolist(), key="sim_ship") if not df.empty else None
             if sim_ship:
                 col_a, col_b = st.columns(2)
@@ -386,7 +838,7 @@ def sidebar(df):
                         r = packages.simulate_cargo_split(sim_ship)
                         st.toast(r.get("message", r.get("error", "")))
         st.divider()
-        st.caption("EXCEPTIONS 2026  ·  RVCE Bengaluru")
+        st.caption("EXCEPTIONS 2026 · RVCE Bengaluru")
 
     return view
 
@@ -409,9 +861,9 @@ def live_status_strip():
         try:
             gateway_req = urllib.request.Request("http://localhost:8000/api/v1/network/health", method="GET")
             with urllib.request.urlopen(gateway_req, timeout=0.4) as gateway_resp:
-                gateway_status = f'<span style="color:{GREEN};font-weight:600">Gateway: LIVE</span>'
+                gateway_status = f'<span style="color:{EMERALD};font-weight:600">● Gateway: LIVE</span>'
         except Exception:
-            gateway_status = f'<span style="color:#64748B;font-weight:600">Gateway: STANDBY</span>'
+            gateway_status = f'<span style="color:#64748B;font-weight:600">○ Gateway: STANDBY</span>'
 
         st.html(f"""<div class="live-strip">
         <div class="indicator"><span class="live-dot {dot_cls}"></span>
