@@ -136,9 +136,9 @@ def push_outbox_to_supabase() -> Dict[str, Any]:
                 "truck_packages": "truck_packages",
                 "package_scans": "package_scans",
                 "audit_log": "audit_log",
-                # CP3: Supplier scorecard tables
-                "suppliers": "suppliers_mirror",
-                "supplier_deliveries": "supplier_deliveries_mirror",
+                # CP3/CP4: Supplier scorecard tables (aligned with supabase_schema.sql)
+                "suppliers": "suppliers",
+                "supplier_deliveries": "supplier_deliveries",
             }
 
             table_name = table_map.get(entity_type, entity_type)
