@@ -16,117 +16,235 @@ import streamlit.components.v1 as components
 
 from backend import db
 
-st.set_page_config(page_title="Dunder Mifflin | Supply Chain", layout="wide")
-NAVY, RED, AMBER, BLUE, GREEN = "#1E3A5F", "#B42318", "#B54708", "#175CD3", "#067647"
+# ── Paper & Ink palette ──────────────────────────────────────────────
+CANVAS   = "#F6F8FB"
+CARD     = "#FFFFFF"
+BORDER   = "#E2E8F0"
+NAVY     = "#0F172A"
+COBALT   = "#2563EB"
+SEMANTIC = {"green": "#059669", "amber": "#D97706", "red": "#DC2626"}
+RED, AMBER, BLUE, GREEN = SEMANTIC["red"], SEMANTIC["amber"], COBALT, SEMANTIC["green"]
 STATUS = {"Missing": RED, "Delayed": AMBER, "In Transit": BLUE, "Delivered": GREEN}
 RISK = {"Critical": RED, "Warning": AMBER, "Healthy": GREEN}
-# Dark inks for small text, pale surfaces for labels, stronger fills for data marks.
 SURFACE = {NAVY: "#E9EFF7", RED: "#FEE4E2", AMBER: "#FEF0C7", BLUE: "#DBEAFE", GREEN: "#D1FADF"}
-FILL = {NAVY: NAVY, RED: "#D92D20", AMBER: "#D97706", BLUE: "#2563EB", GREEN: "#028458"}
+FILL = {NAVY: NAVY, RED: RED, AMBER: AMBER, BLUE: COBALT, GREEN: GREEN}
 MARKERS = {status: FILL[ink] for status, ink in STATUS.items()}
 state = st.session_state
 
-st.html("""
+VIEWS = ["Live Fleet & Map", "Orders & Package Forensics", "Inventory & Bulk (s, Q)",
+         "Supplier Scorecard (CP3)", "Carbon & UN SDGs"]
+ROLES = ["Logistics Manager", "Warehouse Ops", "Security Analyst", "Exec Viewer"]
+
+# ── Paper & Ink CSS ──────────────────────────────────────────────────
+st.html(f"""
 <style>
-.stMainBlockContainer{max-width:1560px;padding:3rem 3% 4rem}
-[data-testid=stHeader]{background:transparent;height:2.8rem}
-[data-testid=stSidebar]{border-right:1px solid #E4E7EC}
-[data-testid=stSidebarUserContent]{padding:1.1rem}
-[data-testid=stSidebar] button[kind=secondary]{justify-content:flex-start}
-[data-testid=stSidebar] button p{font-size:14px}
-[data-testid=stVerticalBlockBorderWrapper],.st-key-route,.st-key-mix,
-.st-key-forecast,.st-key-order,.st-key-records,.st-key-log,.st-key-stock{background:white;border-radius:14px;box-shadow:0 2px 4px #10182804}
-h1,h2,h3{letter-spacing:-.035em!important;color:#101828}
-h1{font-size:1.65rem!important;padding:0!important}
-h3{font-size:1.08rem!important;padding:0!important}
-.stTabs [role=tablist]{overflow-x:auto}
-.stTabs [role=tab]{height:44px;white-space:nowrap;color:#526078}
-.stTabs [aria-selected=true] p{font-weight:650;color:#1E3A5F}
-.stTabs [role=tabpanel]{padding-top:1rem}
-.brand,.mast,.row,.label,.event{display:flex;align-items:center;gap:12px}
-.brand{color:#1E3A5F;font-weight:850;letter-spacing:-.04em;font-size:19px}
-.mast h1{margin:4px 0 0!important}
-[data-testid=stSidebar] hr{margin:5px 0}
-.stMain h3{margin-bottom:10px!important}
-.kicker{font-size:11px;font-weight:700;color:#667085;text-transform:uppercase;letter-spacing:.11em}
-.mast,.row,.label{justify-content:space-between}
-.mast{flex-wrap:wrap;background:linear-gradient(105deg,#E6F8F2,#D9F1F4);color:#103F42;padding:20px 24px;border:1px solid #A9DCD4;
-border-radius:14px;position:relative;overflow:hidden;isolation:isolate}
-.mast h1{color:#103F42!important;font-size:clamp(21px,2vw,27px)!important;line-height:1.24}
-.mast .kicker{color:#17665F}
-.mast img{position:absolute;right:25%;height:100%;top:0;z-index:-1;opacity:.16}
-.mast .online{background:#fff;color:#15584F;border:1px solid #ADDAD0;padding:7px 13px;box-shadow:0 2px 4px #12584B0A}
-.mast .dot{color:#00855C;box-shadow:0 0 0 4px #DCF8EA;margin-right:10px}
-.brand{padding:0 4px 8px}
-[data-testid=stSidebar] summary p{font-weight:550}
-[data-testid=stSidebar] .stButton button{background:#eaf1fb;border-color:#dbe6f4;color:#193c65}
-[data-testid=stSidebar] .stButton button:hover{background:#dceafd;border-color:#acc5eb}
-[data-testid=stSidebar] [data-testid=stExpander] details{border-color:#e4e7ec}
-[data-testid=stSidebar] [data-testid=stExpander] summary{padding-block:12px}
-[data-testid=stSidebar] .kicker{color:#425c7d}
-.track{display:flex;align-items:center;gap:12px}
-.track small{margin-left:auto;font-size:12px;font-weight:650;color:var(--ink);
-background:var(--tint);border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums}
-.stTabs [aria-selected=true]{background:#e8f0fc;border-radius:8px 8px 0 0}
-.stTabs [role=tab]{padding-inline:12px}
-.stTabs [role=tablist]{gap:6px}
-.stTabs [role=tab]:hover{background:#eff4fc}
-.stMain [data-testid=stCaptionContainer] p{color:#526078}
-.rail{height:4px;background:#eef2f7;border-radius:8px;overflow:hidden;margin-top:9px}
-.rail div{height:100%;border-radius:8px}
-.st-key-incidents,.st-key-delays{padding:10px 15px;border-radius:11px}
-.st-key-incidents{background:#fff4f2;border:1px solid #fecdca;border-left:4px solid #d92d20}
-.st-key-delays{background:#fffaeb;border:1px solid #fedf89;border-left:4px solid #d97706}
-.st-key-delays button,.st-key-delays .issue{color:#93370d;border-color:#f3c065}
-.st-key-incidents button{color:#912018;border-color:#f5b5ae}
-.issue{font-size:14px;color:#912018;line-height:1.55;overflow-wrap:anywhere}
-.issue b{margin-right:12px}
-.itinerary{display:flex;flex-wrap:wrap;align-items:center;gap:18px;padding:16px 18px;
-background:#f3f6fa;border-radius:10px;font-size:14px;margin-bottom:8px;overflow-wrap:anywhere}
-.itinerary small{display:block;color:#526580;font-size:12px;margin-bottom:3px}
-.itinerary .leg{flex:1;min-width:105px}
-.itinerary .arrow{color:#74849b}
-.panelhead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.panelhead b{letter-spacing:-.02em;font-size:17px}
-.panelhead span{font-size:12px;color:#475467;background:#f2f4f7;padding:4px 9px;border-radius:7px}
-@media(max-width:900px){.mast img,.itinerary .arrow{display:none}.mast{padding:15px}}
-@media(prefers-reduced-motion:reduce){.kpi{transition:none!important}}
-.online,.pill{font-size:12px;font-weight:600;padding:5px 10px;border-radius:20px;
-background:#ecfdf3;color:#067647;white-space:nowrap}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:7px}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:12px}
-.kpi{padding:13px 16px;background:#fff;border:1px solid #E4E7EC;border-radius:13px;
-box-shadow:0 2px 4px #10182804;transition:box-shadow .15s}
-.kpi:hover{box-shadow:0 4px 12px #1018280d}
-.label,.row,.event{font-size:14px;color:#475467;font-weight:500}
-.kpi strong{display:block;font-size:clamp(22px,2vw,30px);letter-spacing:-.04em;margin-top:6px;
-font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.label span{display:grid;place-items:center;border-radius:8px;width:30px;height:30px;
-background:var(--tint)}
-.kpi strong{color:var(--ink)}
-.kpi.summary{background:#1E3A5F;border-color:#1E3A5F}
-.summary .label{color:#e4edfa}
-.summary strong{color:white}
-.kpi .label{font-weight:600}
-.kpi .rail{background:var(--tint)}
-.st-key-route,.st-key-mix,.st-key-forecast{border-color:#d9e2ee}
-.st-key-records,.st-key-stock,.st-key-order{border-color:#dce4ee}
-[data-testid=stSidebar] summary:hover{background:#f2f6fc}
-.notice{border:1px solid #fecdca;border-left:4px solid #b42318;background:#fff6f5;
-color:#912018;font-size:14px;padding:12px 16px;border-radius:10px;overflow-wrap:anywhere}
-.warn{background:#fffaeb;border-color:#fedf89;border-left-color:#b54708;color:#93370d}
-.row{padding:5px 3px}.row b{margin-left:auto;color:#101828}
-.event{border-left:2px solid #E4E7EC;padding:0 0 18px 15px;align-items:flex-start}
-.event small{color:#667085}.event div{overflow-wrap:anywhere}
-@media(max-width:640px){.stMainBlockContainer{padding-inline:16px}.cards{grid-template-columns:1fr 1fr}
-.kpi{padding:11px}.label{font-size:12px}.stTabs [role=tab]{padding-inline:5px}.event{flex-wrap:wrap}}
+/* ── global chrome ── */
+.stMainBlockContainer{{max-width:1560px;padding:1.4rem 2.5% 3rem}}
+[data-testid=stHeader]{{background:transparent;height:0}}
+[data-testid=stAppViewContainer]{{background:{CANVAS}}}
+[data-testid=stSidebar]{{background:{NAVY}!important;border-right:none}}
+[data-testid=stSidebarUserContent]{{padding:1rem .75rem}}
+[data-testid=stSidebar] *{{color:#CBD5E1!important}}
+[data-testid=stSidebar] hr{{border-color:#1E293B}}
+[data-testid=stSidebar] .stMarkdown p,[data-testid=stSidebar] label,
+[data-testid=stSidebar] .stSelectbox label,[data-testid=stSidebar] .stCaptionContainer p{{color:#94A3B8!important}}
+
+/* ── sidebar nav radio → full-width pill buttons ── */
+[data-testid=stSidebar] .stRadio>label{{display:none}}
+[data-testid=stSidebar] .stRadio [role=radiogroup]{{display:flex;flex-direction:column;gap:2px}}
+[data-testid=stSidebar] .stRadio [role=radiogroup] label{{
+  display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:8px;
+  cursor:pointer;font-size:13.5px;font-weight:500;color:#94A3B8!important;
+  transition:all .15s;margin:0;width:100%}}
+[data-testid=stSidebar] .stRadio [role=radiogroup] label:hover{{background:#1E293B;color:#E2E8F0!important}}
+[data-testid=stSidebar] .stRadio [aria-checked=true] label,
+[data-testid=stSidebar] .stRadio [data-checked=true] label,
+[data-testid=stSidebar] .stRadio label:has(input:checked){{
+  background:{COBALT}!important;color:#FFFFFF!important;font-weight:600}}
+
+/* ── sidebar buttons ── */
+[data-testid=stSidebar] .stButton button{{
+  background:#1E293B;border:1px solid #334155;color:#CBD5E1;border-radius:8px;
+  font-size:13px;padding:7px 12px;width:100%;justify-content:flex-start}}
+[data-testid=stSidebar] .stButton button:hover{{background:#334155;border-color:#475569}}
+
+/* ── sidebar expanders ── */
+[data-testid=stSidebar] [data-testid=stExpander] details{{border-color:#1E293B;background:#0F172A}}
+[data-testid=stSidebar] [data-testid=stExpander] summary{{padding:10px 12px}}
+[data-testid=stSidebar] [data-testid=stExpander] summary p{{font-weight:550;font-size:13px}}
+[data-testid=stSidebar] [data-testid=stExpander] [data-testid=stExpanderContent]{{padding:8px 12px}}
+
+/* ── sidebar RBAC select ── */
+[data-testid=stSidebar] .stSelectbox>div>div{{background:#1E293B;border-color:#334155;border-radius:8px}}
+
+/* ── cards ── */
+[data-testid=stVerticalBlockBorderWrapper]{{background:{CARD};border-radius:14px;
+  border:1px solid {BORDER};box-shadow:0 1px 3px #0F172A0A}}
+h1,h2,h3{{letter-spacing:-.035em!important;color:{NAVY}}}
+h1{{font-size:1.55rem!important;padding:0!important}}
+h3{{font-size:1.05rem!important;padding:0!important}}
+
+/* ── KPI cards ── */
+.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}}
+.kpi{{padding:13px 16px;background:{CARD};border:1px solid {BORDER};border-radius:13px;
+  box-shadow:0 1px 3px #0F172A0A;transition:box-shadow .15s}}
+.kpi:hover{{box-shadow:0 4px 12px #0F172A0D}}
+.kpi strong{{display:block;font-size:clamp(22px,2vw,30px);letter-spacing:-.04em;
+  margin-top:6px;font-variant-numeric:tabular-nums;color:var(--ink)}}
+.kpi .label{{font-size:13px;font-weight:600;color:#64748B;display:flex;
+  align-items:center;justify-content:space-between}}
+.kpi .rail{{height:4px;background:#EEF2F7;border-radius:8px;overflow:hidden;margin-top:9px}}
+.kpi .rail div{{height:100%;border-radius:8px}}
+.kpi.summary{{background:{NAVY};border-color:{NAVY}}}
+.summary .label{{color:#94A3B8}}.summary strong{{color:white}}
+
+/* ── status pills & badges ── */
+.pill{{font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px;white-space:nowrap}}
+.dot{{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:7px}}
+
+/* ── shipment route cards ── */
+.route-card{{display:flex;align-items:center;gap:12px;padding:12px 14px;
+  background:{CARD};border:1px solid {BORDER};border-radius:10px;margin-bottom:8px;
+  cursor:pointer;transition:all .15s}}
+.route-card:hover{{border-color:{COBALT};box-shadow:0 2px 8px #2563EB15}}
+.route-card.active{{border-color:{COBALT};background:#EFF6FF}}
+.route-card .info{{flex:1;min-width:0}}
+.route-card .info b{{display:block;font-size:13.5px;color:{NAVY};margin-bottom:2px}}
+.route-card .info small{{font-size:12px;color:#64748B}}
+.route-card .eta{{font-size:12px;font-weight:650;padding:3px 8px;border-radius:6px;white-space:nowrap}}
+.route-card .eta.ok{{background:#ECFDF5;color:{SEMANTIC["green"]}}}
+.route-card .eta.stalled{{background:#FEF2F2;color:{SEMANTIC["red"]}}}
+.route-card .eta.transit{{background:#EFF6FF;color:{COBALT}}}
+
+/* ── exception cards ── */
+.exc-card{{padding:10px 14px;border-radius:9px;margin-bottom:6px;font-size:13px;line-height:1.5}}
+.exc-card.critical{{background:#FEF2F2;border:1px solid #FECACA;border-left:3px solid {SEMANTIC["red"]};color:#991B1B}}
+.exc-card.high{{background:#FFFBEB;border:1px solid #FDE68A;border-left:3px solid {SEMANTIC["amber"]};color:#92400E}}
+.exc-card b{{margin-right:8px}}
+
+/* ── warehouse strip ── */
+.wh-strip{{display:flex;gap:8px;flex-wrap:wrap}}
+.wh-card{{flex:1;min-width:120px;padding:10px 12px;background:{CARD};
+  border:1px solid {BORDER};border-radius:10px;text-align:center}}
+.wh-card .name{{font-size:13px;font-weight:600;color:{NAVY};margin-bottom:4px}}
+.wh-card .risk{{font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;display:inline-block}}
+.wh-card .risk.Healthy{{background:#ECFDF5;color:{SEMANTIC["green"]}}}
+.wh-card .risk.Warning{{background:#FFFBEB;color:{SEMANTIC["amber"]}}}
+.wh-card .risk.Critical{{background:#FEF2F2;color:{SEMANTIC["red"]}}}
+
+/* ── live status strip ── */
+.live-strip{{display:flex;align-items:center;gap:16px;padding:8px 16px;
+  background:{CARD};border:1px solid {BORDER};border-radius:10px;
+  font-size:12.5px;color:#64748B;margin-bottom:12px;flex-wrap:wrap}}
+.live-strip .indicator{{display:flex;align-items:center;gap:6px}}
+.live-strip .live-dot{{width:7px;height:7px;border-radius:50%;background:{SEMANTIC["green"]};
+  box-shadow:0 0 0 3px #D1FAE5}}
+.live-strip .live-dot.warn{{background:{SEMANTIC["amber"]};box-shadow:0 0 0 3px #FEF3C7}}
+.live-strip .live-dot.err{{background:{SEMANTIC["red"]};box-shadow:0 0 0 3px #FEE2E2}}
+
+/* ── notice ── */
+.notice{{border:1px solid #FECACA;border-left:4px solid {SEMANTIC["red"]};
+  background:#FFF5F5;color:#991B1B;font-size:14px;padding:12px 16px;
+  border-radius:10px;overflow-wrap:anywhere}}
+.warn{{background:#FFFBEB;border-color:#FDE68A;border-left-color:{SEMANTIC["amber"]};color:#92400E}}
+
+/* ── tables ── */
+[data-testid=stDataFrame]{{border-radius:10px;overflow:hidden}}
+
+/* ── itinerary ── */
+.itinerary{{display:flex;flex-wrap:wrap;align-items:center;gap:18px;padding:16px 18px;
+  background:#F1F5F9;border-radius:10px;font-size:14px;margin-bottom:8px;overflow-wrap:anywhere}}
+.itinerary small{{display:block;color:#64748B;font-size:12px;margin-bottom:3px}}
+.itinerary .leg{{flex:1;min-width:105px}}
+.itinerary .arrow{{color:#94A3B8}}
+
+/* ── events ── */
+.event{{border-left:2px solid {BORDER};padding:0 0 18px 15px;align-items:flex-start;
+  display:flex;gap:12px}}
+.event small{{color:#64748B}}.event div{{overflow-wrap:anywhere}}
+.event .pill{{margin-top:2px}}
+
+/* ── rows ── */
+.row{{display:flex;align-items:center;gap:12px;font-size:14px;color:#64748B;
+  font-weight:500;padding:5px 3px}}
+.row b{{margin-left:auto;color:{NAVY}}}
+
+/* ── panel headings ── */
+.panelhead{{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}}
+.panelhead b{{letter-spacing:-.02em;font-size:16px;color:{NAVY}}}
+.panelhead span{{font-size:12px;color:#64748B;background:#F1F5F9;padding:4px 9px;border-radius:7px}}
+
+/* ── truck loader ── */
+.truck-loader{{display:flex;align-items:center;justify-content:center;gap:16px;padding:40px 0}}
+
+@media(max-width:900px){{
+  .stMainBlockContainer{{padding-inline:14px}}
+  .cards{{grid-template-columns:1fr 1fr}}
+  .wh-strip{{flex-direction:column}}
+}}
+@media(prefers-reduced-motion:reduce){{.kpi{{transition:none!important}}}}
 </style>
 """)
 
 
+# ── SVG helpers ──────────────────────────────────────────────────────
 def icon_url(body, size=24):
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">{body}</svg>'
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+
+def render_truck_loader():
+    """Pure HTML/CSS/SVG box truck with spinning wheels + scrolling road dashes."""
+    st.html("""
+    <div class="truck-loader">
+    <svg width="120" height="60" viewBox="0 0 120 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="10" y="12" width="65" height="30" rx="4" fill="#2563EB" opacity=".15"/>
+      <rect x="12" y="14" width="61" height="26" rx="3" fill="none" stroke="#2563EB" stroke-width="1.5"/>
+      <rect x="75" y="22" width="22" height="20" rx="3" fill="none" stroke="#2563EB" stroke-width="1.5"/>
+      <rect x="78" y="25" width="8" height="7" rx="1" fill="#2563EB" opacity=".3"/>
+      <line x1="10" y1="48" x2="110" y2="48" stroke="#CBD5E1" stroke-width="1.5"/>
+      <g>
+        <circle cx="30" cy="48" r="6" fill="none" stroke="#0F172A" stroke-width="1.5"/>
+        <circle cx="30" cy="48" r="2.5" fill="#0F172A"/>
+        <animateTransform attributeName="transform" type="rotate" from="0 30 48" to="360 30 48"
+          dur="0.8s" repeatCount="indefinite"/>
+      </g>
+      <g>
+        <circle cx="82" cy="48" r="6" fill="none" stroke="#0F172A" stroke-width="1.5"/>
+        <circle cx="82" cy="48" r="2.5" fill="#0F172A"/>
+        <animateTransform attributeName="transform" type="rotate" from="0 82 48" to="360 82 48"
+          dur="0.8s" repeatCount="indefinite"/>
+      </g>
+      <g stroke="#CBD5E1" stroke-width="2" stroke-linecap="round">
+        <line x1="0" y1="52" x2="8" y2="52">
+          <animate attributeName="x1" values="0;120" dur="1.2s" repeatCount="indefinite"/>
+          <animate attributeName="x2" values="8;128" dur="1.2s" repeatCount="indefinite"/>
+        </line>
+        <line x1="20" y1="52" x2="28" y2="52">
+          <animate attributeName="x1" values="20;140" dur="1.2s" repeatCount="indefinite"/>
+          <animate attributeName="x2" values="28;148" dur="1.2s" repeatCount="indefinite"/>
+        </line>
+        <line x1="40" y1="52" x2="48" y2="52">
+          <animate attributeName="x1" values="40;160" dur="1.2s" repeatCount="indefinite"/>
+          <animate attributeName="x2" values="48;168" dur="1.2s" repeatCount="indefinite"/>
+        </line>
+        <line x1="60" y1="52" x2="68" y2="52">
+          <animate attributeName="x1" values="60;180" dur="1.2s" repeatCount="indefinite"/>
+          <animate attributeName="x2" values="68;188" dur="1.2s" repeatCount="indefinite"/>
+        </line>
+        <line x1="80" y1="52" x2="88" y2="52">
+          <animate attributeName="x1" values="80;200" dur="1.2s" repeatCount="indefinite"/>
+          <animate attributeName="x2" values="88;208" dur="1.2s" repeatCount="indefinite"/>
+        </line>
+        <line x1="100" y1="52" x2="108" y2="52">
+          <animate attributeName="x1" values="100;220" dur="1.2s" repeatCount="indefinite"/>
+          <animate attributeName="x2" values="108;228" dur="1.2s" repeatCount="indefinite"/>
+        </line>
+      </g>
+    </svg>
+    <span style="font-size:13px;color:#64748B;font-weight:500">Loading fleet telemetry…</span>
+    </div>
+    """)
 
 
 def cards(items, total):
@@ -137,6 +255,8 @@ def cards(items, total):
         "truck": "M2 17V5h13v12H8m7-9h4l3 5v4h-2M6 15a2 2 0 1 0 .1 0M18 15a2 2 0 1 0 .1 0",
         "check": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6",
         "cost": "M2 5h20v14H2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+        "leaf": "M12 3c-4.5 0-9 4.5-9 9 0 2 .7 3.8 1.8 5.3L12 21l7.2-3.7C20.3 15.8 21 14 21 12c0-4.5-4.5-9-9-9z",
+        "shield": "M12 2L4 6v6c0 5.25 3.4 10.15 8 11.25C16.6 22.15 20 17.25 20 12V6l-8-4z",
     }
     html = ""
     for label, value, color, icon in items:
@@ -148,9 +268,9 @@ def cards(items, total):
             share = f"<small>{pct:g}%</small>" if pct.is_integer() else f"<small>{pct:.1f}%</small>"
             rail = f'<div class="rail"><div style="width:{pct:.3f}%;background:{FILL[color]}"></div></div>'
         variant = "summary" if color == NAVY else ""
-        html += f"""<div class="kpi {variant}" style="--ink:{color};--tint:{SURFACE[color]}"><div class="label">{label}<span style="color:{color}">
+        html += f"""<div class="kpi {variant}" style="--ink:{color}"><div class="label">{label}<span style="color:{color}">
         <img src="{icon}" width="19" height="19" alt=""></span></div>
-        <div class="track"><strong>{value}</strong>{share}</div>{rail}</div>"""
+        <div style="display:flex;align-items:baseline;gap:8px"><strong>{value}</strong>{share}</div>{rail}</div>"""
     st.html(f'<div class="cards">{html}</div>')
 
 
@@ -187,232 +307,9 @@ def done(message, shipment=None):
     st.rerun()
 
 
-def sidebar(df):
-    with st.sidebar:
-        logo = icon_url("""
-        <rect width="40" height="40" rx="10" fill="#1E3A5F"/>
-        <path d="M7 24l13 6 13-6v4l-13 6-13-6z" fill="#91aed5"/>
-        <path d="M7 17l13 6 13-6v4l-13 6-13-6z" fill="#c9dbf2"/>
-        <path d="M6 13l14-7 14 7-14 7z" fill="white"/>""", 40)
-        st.html(f"""<div class="brand"><img src="{logo}" width="40" height="40" alt="">
-        <div>Dunder Mifflin<div class="kicker">Paper Company</div></div></div>""")
-        st.divider()
-        st.html('<div class="kicker">Shipment actions</div>')
-        with st.expander("Update Shipment Status", icon=":material/edit_location_alt:"):
-            sid = st.selectbox("Shipment ID", df.id.tolist())
-            if sid:
-                row = df[df.id == sid].iloc[0]
-                st.caption(f"{row.status} · {row.current_location}")
-                with st.form(f"update-{sid}", clear_on_submit=True):
-                    status = st.selectbox("New status", list(STATUS), index=None, key=f"new-{sid}")
-                    place = st.text_input("New location (optional)").strip()
-                    if st.form_submit_button("Update Status", type="primary"):
-                        if not status:
-                            st.warning("Select a status.")
-                        elif ship.update_shipment_status(sid, status, place or None):
-                            done(f"{sid} updated to {status}.", sid)
-                        else:
-                            st.error("Shipment no longer available.")
-        with st.expander("Dispatch New Shipment", icon=":material/local_shipping:"):
-            with st.form("dispatch", clear_on_submit=True):
-                supplier = st.text_input("Supplier").strip()
-                origin = st.text_input("Origin").strip()
-                destination = st.text_input("Destination").strip()
-                due = st.date_input("Due date", date.today() + timedelta(days=7), min_value=date.today())
-                if st.form_submit_button("Dispatch", type="primary"):
-                    if all((supplier, origin, destination, due)):
-                        sid = ship.add_shipment(supplier, origin, destination, due.isoformat())
-                        done(f"Dispatched {sid} to {destination}.", sid)
-                    else:
-                        st.warning("Complete every dispatch field.")
-        if st.button("Simulate Live Event", icon=":material/bolt:", width="stretch"):
-            event = ship.simulate_live_event()
-            done(event["message"], event["shipment_id"])
-        st.divider()
-        st.html('<div class="kicker">Inventory actions</div>')
-        if st.button("Simulate Usage Day", icon=":material/calendar_today:", width="stretch"):
-            result = inv.simulate_usage_day()
-            done(f"Consumed {result['total_units_consumed']:,} units across {result['skus_updated']} stock records.")
-        if st.button("Sync Delivered Shipments", icon=":material/sync:", width="stretch"):
-            count = inv.sync_delivered_shipments()
-            done(f"Inventory updated from {count} delivered shipment line(s)." if count else "Inventory is already up to date.")
-        st.caption("Simulations change the demo database. Sync applies unreceived deliveries to stock.")
-        st.divider()
-        with st.expander("Reset Demo Database", icon=":material/restart_alt:"):
-            st.warning("Reset replaces all shipments, stock and history with the demo seed data.")
-            with st.form("reset"):
-                confirm = st.text_input("Type RESET to confirm")
-                if st.form_submit_button("Reset Demo Database"):
-                    if confirm == "RESET":
-                        db.reset_database()
-                        state.clear()
-                        done("Demo database restored.")
-                    else:
-                        st.error("Enter RESET to proceed.")
-        st.caption("EXCEPTIONS 2026  ·  RVCE Bengaluru")
-
-
-def carto(points):
-    modern = hasattr(px, "scatter_map")
-    scatter = px.scatter_map if modern else px.scatter_mapbox
-    span = max(points.lat.max() - points.lat.min(), points.lon.max() - points.lon.min(), .05)
-    fig = scatter(points, lat="lat", lon="lon", color="status", color_discrete_map=MARKERS,
-                  center=dict(lat=(points.lat.max()+points.lat.min())/2,
-                              lon=(points.lon.max()+points.lon.min())/2),
-                  zoom=min(10, math.log2(105 / span)), custom_data=["details"],
-                  **{"map_style" if modern else "mapbox_style": "carto-positron"})
-    fig.update_traces(marker_size=16, marker_opacity=.95, hovertemplate="%{customdata[0]}<extra></extra>")
-    fig.update_layout(height=330, showlegend=False, margin=dict(t=0, b=0, l=0, r=0))
-    return fig
-
-
-def shipment_map(df):
-    if df.empty:
-        st.info("No shipments to map.")
-        return
-    mapped = ship.get_shipment_map_data(df).dropna(subset=["lat", "lon"]).copy()
-    if mapped.empty:
-        st.info("No coordinates available for these shipments.")
-        return
-    # Never jitter coordinates. Group co-located shipments in priority order.
-    mapped["priority"] = mapped.status.map({s: i for i, s in enumerate(STATUS)}).fillna(9)
-    hubs = []
-    for (lat, lon), group in mapped.sort_values("priority", kind="stable").groupby(["lat", "lon"]):
-        lines = [f"{r['id']} · {r['status']} · {r['supplier']}\n"
-                 f"{r['current_location']} → {r['to']} · Due {r['due_date']}"
-                 for r in group.to_dict("records")]
-        badges = [{"status": s, "color": MARKERS.get(s, NAVY), "count": int(n),
-                   "text": "#101828" if s == "Delayed" else "#FFFFFF"}
-                  for s, n in group.status.value_counts(sort=False).items()]
-        hubs.append(dict(lat=float(lat), lon=float(lon), status=group.iloc[0].status,
-                         badges=badges, title="\n\n".join(lines),
-                         details="<br><br>".join(escape(s).replace("\n", "<br>") for s in lines)))
-    fig = carto(pd.DataFrame(hubs))
-    key = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
-    if key:
-        google_map(key, hubs, fig)
-    else:
-        st.plotly_chart(fig, theme=None, config={"displayModeBar": "hover"})
-    st.caption("Simulated locations · No GPS feed. Shared hubs group shipments by priority. "
-               "Hover or select a marker for details.")
-
-
-def google_map(key, hubs, fig):
-    """Embed a browser-restricted Maps key and a self-contained Plotly fallback."""
-    from plotly.offline import get_plotlyjs
-
-    map_id = os.getenv("GOOGLE_MAPS_MAP_ID", "").strip() or "DEMO_MAP_ID"
-    # Escape script boundaries even in database values. Never interpolate into innerHTML.
-    payload = json.dumps([key, map_id, hubs]).replace("<", "\\u003c")
-    fallback = fig.to_json().replace("<", "\\u003c")
-    page = """<!doctype html><html lang="en"><head>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>
-    body{margin:0;font:13px system-ui;color:#101828}
-    #map{height:330px;background:#f8f9fb;overflow:hidden;border-radius:9px}
-    .pin{display:flex;padding:3px;gap:2px;background:white;border-radius:18px;
-         box-shadow:0 2px 7px #10182855;cursor:pointer}
-    .pin span{min-width:24px;line-height:24px;border-radius:14px;color:white;
-              text-align:center;font:600 13px/24px system-ui}
-    .details{white-space:pre-line;font:13px/1.5 system-ui;overflow-wrap:anywhere;max-height:155px}
-    #message{position:absolute;left:8px;top:8px;border-radius:6px;padding:6px 9px;
-             background:#fff;box-shadow:0 1px 6px #10182821;pointer-events:none}
-    #message:empty{display:none}
-    </style></head><body>
-    <div id="map" aria-label="Simulated shipment locations"></div>
-    <div id="message" role="status">Loading Google Maps…</div>
-    <script>""" + get_plotlyjs() + """</script><script>
-    const [key,mapId,hubs] = """ + payload + """;
-    const fig = """ + fallback + """;
-    const el = document.getElementById('map');
-    const message = document.getElementById('message');
-    let failed = false;
-    const timeout = setTimeout(useCarto, 10000);
-
-    function useCarto(){
-      if(failed) return;
-      failed = true;
-      clearTimeout(timeout);
-      const panel = document.createElement('div');
-      el.replaceWith(panel);
-      message.textContent = 'Google Maps unavailable · Carto';
-      Plotly.newPlot(panel, fig.data, fig.layout, {responsive:true, displaylogo:false});
-    }
-
-    window.gm_authFailure = useCarto;
-    window.startMap = async () => {
-      try {
-        const {AdvancedMarkerElement} = await google.maps.importLibrary('marker');
-        if(failed) return;
-        const map = new google.maps.Map(el, {
-          mapId, zoom:9, center:{lat:hubs[0].lat,lng:hubs[0].lon},
-          fullscreenControl:true, mapTypeControl:true, zoomControl:true,
-          streetViewControl:false, mapTypeControlOptions:{mapTypeIds:['roadmap','satellite']}
-        });
-        const bounds = new google.maps.LatLngBounds();
-        const info = new google.maps.InfoWindow({maxWidth:320});
-        for(const hub of hubs){
-          const position = {lat:hub.lat,lng:hub.lon};
-          bounds.extend(position);
-          const marker = new AdvancedMarkerElement({map,position,title:hub.title,gmpClickable:true});
-          const pin = document.createElement('div');
-          pin.className = 'pin';
-          for(const badge of hub.badges){
-            const part = document.createElement('span');
-            part.style.backgroundColor = badge.color;
-            part.style.color = badge.text;
-            part.textContent = badge.count;
-            part.title = badge.status;
-            pin.append(part);
-          }
-          marker.append(pin);
-          marker.addListener('click', () => {
-            const content = document.createElement('div');
-            content.className = 'details';
-            content.textContent = hub.title;
-            info.setContent(content);
-            info.open({anchor:marker,map});
-          });
-        }
-        if(hubs.length > 1) map.fitBounds(bounds, 40);
-        google.maps.event.addListenerOnce(map,'idle', () => {
-          clearTimeout(timeout);
-          if(!failed) message.textContent = '';
-        });
-      } catch(error) { useCarto(); }
-    };
-    const script = document.createElement('script');
-    script.onerror = useCarto;
-    script.src = 'https://maps.googleapis.com/maps/api/js?loading=async&v=weekly&callback=startMap&key='
-                 + encodeURIComponent(key);
-    document.head.append(script);
-    </script></body></html>"""
-    if hasattr(st, "iframe"):
-        st.iframe(page, height=332, alt="Shipment map with simulated locations")
-    else:
-        components.html(page, height=332)
-
-
-def distribution(df):
-    counts = df.status.value_counts().reindex(list(dict.fromkeys([*STATUS, *df.status])), fill_value=0)
-    colors = [MARKERS.get(s, NAVY) for s in counts.index]
-    fig = go.Figure(go.Pie(labels=counts.index, values=counts.values, hole=.76, sort=False,
-                           direction="clockwise", marker=dict(colors=colors, line=dict(color="white", width=3)),
-                           textinfo="none", hovertemplate="%{label} · %{value} (%{percent})<extra></extra>"))
-    fig.update_layout(height=184, showlegend=False, margin=dict(t=3, b=3, l=0, r=0),
-                      annotations=[dict(text=f"<b>{len(df)}</b>", x=.5, y=.56, showarrow=False,
-                                        font=dict(size=30, color=NAVY)),
-                                   dict(text="Shipments", x=.5, y=.36, showarrow=False,
-                                        font=dict(size=12, color="#667085"))])
-    st.plotly_chart(fig, theme=None, config={"displayModeBar": False})
-    rows = "".join(f'<div class="row"><div><i class="dot" style="color:{color}"></i>{escape(s)}</div>'
-                   f'<b>{n}</b><span style="width:46px;text-align:right">{n/len(df):.0%}</span></div>'
-                   for (s, n), color in zip(counts.items(), colors))
-    st.html(f"<div>{rows}</div>")
-
-
-def show_shipment(sid=None):
-    state.update(query=sid or "", status="All", dest="All", history=sid or "All")
+def panel_heading(title, detail):
+    st.html(f'<div class="panelhead"><b role="heading" aria-level="3">{escape(title)}</b>'
+            f'<span>{escape(detail)}</span></div>')
 
 
 def itinerary(row):
@@ -426,9 +323,921 @@ def itinerary(row):
     <b style="color:{color}">{escape(row.status)}</b></div>{path}{legs[-1]}</div>""")
 
 
-def panel_heading(title, detail):
-    st.html(f'<div class="panelhead"><b role="heading" aria-level="3">{escape(title)}</b>'
-            f'<span>{escape(detail)}</span></div>')
+def show_shipment(sid=None):
+    state.update(query=sid or "", status="All", dest="All", history=sid or "All")
+
+
+# ── Sidebar: brand, nav, RBAC, simulators ────────────────────────────
+def sidebar(df):
+    with st.sidebar:
+        logo = icon_url("""
+        <rect width="40" height="40" rx="10" fill="#2563EB"/>
+        <path d="M7 24l13 6 13-6v4l-13 6-13-6z" fill="#91aed5"/>
+        <path d="M7 17l13 6 13-6v4l-13 6-13-6z" fill="#c9dbf2"/>
+        <path d="M6 13l14-7 14 7-14 7z" fill="white"/>""", 40)
+        st.html(f"""<div style="display:flex;align-items:center;gap:10px;padding:4px 4px 12px">
+        <img src="{logo}" width="36" height="36" alt="">
+        <div><div style="font-weight:800;letter-spacing:-.04em;font-size:16px;color:#F1F5F9">Dunder Mifflin</div>
+        <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:.1em">Paper Company</div></div></div>""")
+        st.divider()
+
+        st.html('<div style="font-size:10.5px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.1em;padding:0 4px 6px">Navigation</div>')
+        view = st.radio("view", VIEWS, key="nav_view", label_visibility="collapsed")
+
+        st.divider()
+        st.html('<div style="font-size:10.5px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.1em;padding:0 4px 6px">Access Role</div>')
+        role = st.selectbox("role", ROLES, key="nav_role", label_visibility="collapsed")
+
+        st.divider()
+        with st.expander("Live Demo Simulators", icon=":material/bolt:", expanded=False):
+            sim_ship = st.selectbox("Shipment", df.id.tolist(), key="sim_ship") if not df.empty else None
+            if sim_ship:
+                col_a, col_b = st.columns(2)
+                with col_a:
+                    if st.button("Detour", key="sim_detour", width="stretch"):
+                        r = telemetry.simulate_detour(sim_ship)
+                        st.toast(r.get("message", r.get("error", "")))
+                    if st.button("GPS Blackout", key="sim_blackout", width="stretch"):
+                        r = telemetry.simulate_gps_blackout(sim_ship)
+                        st.toast(r.get("message", r.get("error", "")))
+                    if st.button("GPS Spoof", key="sim_spoof", width="stretch"):
+                        r = telemetry.simulate_gps_spoofing(sim_ship)
+                        st.toast(r.get("message", r.get("error", "")))
+                with col_b:
+                    if st.button("Dwell 45m", key="sim_dwell", width="stretch"):
+                        r = telemetry.simulate_highway_dwell(sim_ship, minutes=45)
+                        st.toast(r.get("message", r.get("error", "")))
+                    if st.button("Theft", key="sim_theft", width="stretch"):
+                        r = packages.simulate_midroute_theft(sim_ship)
+                        st.toast(r.get("message", r.get("error", "")))
+                    if st.button("Cargo Split", key="sim_split", width="stretch"):
+                        r = packages.simulate_cargo_split(sim_ship)
+                        st.toast(r.get("message", r.get("error", "")))
+        st.divider()
+        st.caption("EXCEPTIONS 2026  ·  RVCE Bengaluru")
+
+    return view
+
+
+# ── Live status strip (5s auto-refresh) ──────────────────────────────
+@st.fragment(run_every="5s")
+def live_status_strip():
+    try:
+        sync = telemetry.run_auto_sync_cycle()
+        health = cloud_sync.get_sync_health()
+        cloud_ok = health.get("cloud_configured", False)
+        chain_ok = health.get("audit_chain_valid", True)
+        pending = health.get("pending_outbox", 0)
+        dot_cls = "" if cloud_ok else "warn"
+        if not chain_ok:
+            dot_cls = "err"
+        cloud_label = "Cloud" if cloud_ok else "Local"
+        st.html(f"""<div class="live-strip">
+        <div class="indicator"><span class="live-dot {dot_cls}"></span>
+          <b style="color:{NAVY}">Auto-sync</b> · {sync.get('delta_events',0)} events · {sync.get('alerts_triggered',0)} alerts</div>
+        <div class="indicator" style="margin-left:auto">
+          <span>{cloud_label} mode</span>
+          <span>·</span>
+          <span>Chain {'✓' if chain_ok else '✗'}</span>
+          <span>·</span>
+          <span>Outbox {pending}</span>
+          <span>·</span>
+          <span>{datetime.now():%H:%M:%S}</span>
+        </div>
+        </div>""")
+    except Exception:
+        st.html(f"""<div class="live-strip">
+        <div class="indicator"><span class="live-dot err"></span>
+          <b style="color:{SEMANTIC['red']}">Sync unavailable</b> · Retrying…</div>
+        </div>""")
+
+
+# ── View 1: Live Fleet & Map ─────────────────────────────────────────
+def view_live_fleet(df):
+    fleet = telemetry.get_live_fleet_state()
+    exceptions = telemetry.get_active_exceptions()
+    geofences = telemetry.get_warehouse_geofences()
+
+    total_packages = sum(f["packages_expected"] for f in fleet)
+    verified_packages = sum(f["packages_verified"] for f in fleet)
+    missing_packages = total_packages - verified_packages
+    active_trucks = len(fleet)
+
+    exception_usd = sum(e["impact_score_usd"] for e in exceptions)
+    cards([
+        ("Active trucks", active_trucks, NAVY, "truck"),
+        ("Packages verified", verified_packages, GREEN, "check"),
+        ("Packages missing", missing_packages, RED, "alert"),
+        ("Exceptions", f"${exception_usd:,.0f}", AMBER, "shield"),
+    ], max(len(fleet), 1))
+
+    st.write("")
+
+    left, right = st.columns([1, 1.6])
+
+    with left:
+        panel_heading("Shipment routes", f"{len(fleet)} active")
+        if not fleet:
+            st.info("No active shipments with telemetry.")
+        else:
+            selected_idx = st.session_state.get("fleet_selected", 0)
+            for i, truck in enumerate(fleet):
+                sid = truck["shipment_id"]
+                speed = truck["speed_kmh"]
+                eta = truck.get("eta_hours")
+                stalled = truck.get("stalled_flag", False)
+                seal = truck["door_seal_status"]
+                badges = []
+                if stalled:
+                    badges.append('<span class="pill" style="background:#FEF2F2;color:#DC2626;font-size:11px">STALLED</span>')
+                if seal == "BREACHED":
+                    badges.append('<span class="pill" style="background:#FEF2F2;color:#DC2626;font-size:11px">SEAL</span>')
+                if truck.get("detour_flag"):
+                    badges.append('<span class="pill" style="background:#FFFBEB;color:#D97706;font-size:11px">DETOUR</span>')
+                if truck.get("theft_flag"):
+                    badges.append('<span class="pill" style="background:#FEF2F2;color:#DC2626;font-size:11px">THEFT</span>')
+                badge_html = " ".join(badges)
+
+                if eta is not None:
+                    eta_html = f'<span class="eta transit">{eta:.1f}h ETA</span>'
+                else:
+                    eta_html = f'<span class="eta stalled">STALLED</span>'
+
+                active_cls = "active" if i == selected_idx else ""
+                st.html(f"""<div class="route-card {active_cls}" onclick="window.parent.postMessage({{}},'')"
+                  data-idx="{i}">
+                <div class="info"><b>{escape(sid)}</b>
+                  <small>{escape(truck["driver_name"])} · {escape(truck["truck_id"])}</small>
+                  <small>{badge_html}</small></div>
+                {eta_html}</div>""")
+
+            st.write("")
+            fleet_choice = st.selectbox(
+                "Select shipment for map",
+                [f["shipment_id"] for f in fleet],
+                key="fleet_select",
+                label_visibility="collapsed"
+            )
+            if fleet_choice:
+                state.fleet_selected = next((i for i, f in enumerate(fleet) if f["shipment_id"] == fleet_choice), 0)
+
+        if exceptions:
+            st.write("")
+            panel_heading("Exceptions", f"${sum(e['impact_score_usd'] for e in exceptions):,.0f} at risk")
+            for exc in exceptions[:8]:
+                sev = "critical" if exc["severity"] == "CRITICAL" else "high"
+                st.html(f"""<div class="exc-card {sev}">
+                <b>${exc['impact_score_usd']:,.0f}</b> {escape(exc['title'])}<br>
+                <small>{escape(exc['detail'])}</small></div>""")
+
+    with right:
+        panel_heading("Fleet map", "Click Play to animate")
+        if not fleet:
+            st.info("No fleet data to display.")
+        else:
+            selected_sid = state.get("fleet_selected", 0)
+            selected_truck = fleet[min(selected_sid, len(fleet) - 1)]
+            _render_fleet_map(selected_truck, geofences)
+
+    st.write("")
+    panel_heading("Warehouse health", f"{len(geofences)} branches")
+    wh_html = '<div class="wh-strip">'
+    for gf in geofences:
+        risk = gf.get("risk_level", "Healthy")
+        wh_html += f"""<div class="wh-card">
+        <div class="name">{escape(gf['branch'])}</div>
+        <div class="risk {risk}">{escape(risk)}</div></div>"""
+    wh_html += '</div>'
+    st.html(wh_html)
+
+
+def _render_fleet_map(truck, geofences):
+    """Render go.Scattermap with truck animation along the planned route."""
+    origin_lat, origin_lon = db.LOCATION_COORDS.get(truck["shipment_id"], (41.409, -75.662))
+    shipment_id = truck["shipment_id"]
+
+    with db.get_connection() as conn:
+        ship_row = conn.execute("SELECT origin, destination FROM shipments WHERE id = ?", (shipment_id,)).fetchone()
+    origin = ship_row["origin"] if ship_row else "Scranton"
+    destination = ship_row["destination"] if ship_row else "Scranton"
+
+    origin_coords = db.LOCATION_COORDS.get(origin, db.LOCATION_COORDS["Scranton"])
+    dest_coords = db.LOCATION_COORDS.get(destination, db.LOCATION_COORDS["Scranton"])
+
+    num_interp = 40
+    route_lats = []
+    route_lons = []
+    for i in range(num_interp + 1):
+        frac = i / num_interp
+        a_lat, a_lon = origin_coords
+        b_lat, b_lon = dest_coords
+        lat = a_lat + (b_lat - a_lat) * frac
+        lon = a_lon + (b_lon - a_lon) * frac
+        route_lats.append(lat)
+        route_lons.append(lon)
+
+    actual_path = truck.get("actual_path", [])
+    planned_path = truck.get("planned_path", [])
+
+    fig = go.Figure()
+
+    if planned_path:
+        fig.add_trace(go.Scattermap(
+            lon=[p[1] for p in planned_path],
+            lat=[p[0] for p in planned_path],
+            mode="lines",
+            line=dict(color="rgba(203,213,225,0.55)", width=2),
+            name="Planned route",
+            hoverinfo="skip",
+        ))
+
+    if actual_path:
+        fig.add_trace(go.Scattermap(
+            lon=[p[1] for p in actual_path],
+            lat=[p[0] for p in actual_path],
+            mode="lines",
+            line=dict(color=COBALT, width=4),
+            name="Actual path",
+            hoverinfo="skip",
+        ))
+
+    fig.add_trace(go.Scattermap(
+        lon=[origin_coords[1]],
+        lat=[origin_coords[0]],
+        mode="markers+text",
+        marker=dict(size=10, color=SEMANTIC["green"], symbol="circle"),
+        text=[origin],
+        textposition="top center",
+        textfont=dict(size=11, color=NAVY),
+        name="Origin",
+        hovertemplate=f"{escape(origin)}<extra></extra>",
+    ))
+
+    fig.add_trace(go.Scattermap(
+        lon=[dest_coords[1]],
+        lat=[dest_coords[0]],
+        mode="markers+text",
+        marker=dict(size=10, color=SEMANTIC["red"], symbol="circle"),
+        text=[destination],
+        textposition="top center",
+        textfont=dict(size=11, color=NAVY),
+        name="Destination",
+        hovertemplate=f"{escape(destination)}<extra></extra>",
+    ))
+
+    truck_color = SEMANTIC["red"] if truck["door_seal_status"] == "BREACHED" else COBALT
+    fig.add_trace(go.Scattermap(
+        lon=[truck["lon"]],
+        lat=[truck["lat"]],
+        mode="markers",
+        marker=dict(size=18, color=truck_color, symbol="triangle-up"),
+        name="Truck",
+        hovertemplate=f"{escape(shipment_id)} · {truck['speed_kmh']:.0f} km/h<extra></extra>",
+    ))
+
+    for gf in geofences:
+        fig.add_trace(go.Scattermap(
+            lon=[gf["lon"]],
+            lat=[gf["lat"]],
+            mode="markers",
+            marker=dict(size=8, color=RISK.get(gf["risk_level"], NAVY), symbol="diamond", opacity=0.7),
+            name=gf["branch"],
+            hovertemplate=f"{escape(gf['branch'])} · {escape(gf['risk_level'])}<extra></extra>",
+        ))
+
+    mid_lat = (origin_coords[0] + dest_coords[0]) / 2
+    mid_lon = (origin_coords[1] + dest_coords[1]) / 2
+    span = max(abs(dest_coords[0] - origin_coords[0]), abs(dest_coords[1] - origin_coords[1]), 0.5)
+    zoom = min(10, math.log2(105 / span)) if span > 0 else 8
+
+    fig.update_layout(
+        height=420,
+        margin=dict(t=0, b=0, l=0, r=0),
+        showlegend=False,
+        map=dict(
+            style="carto-positron" if st.session_state.get("map_dark", False) is False else "carto-darkmatter",
+            center=dict(lat=mid_lat, lon=mid_lon),
+            zoom=zoom,
+        ),
+        updatemenus=[dict(
+            type="buttons",
+            direction="left",
+            x=0.01, y=1.05,
+            xanchor="left", yanchor="top",
+            showactive=False,
+            buttons=[
+                dict(label="▶ Play", method="animate",
+                     args=[None, dict(frame=dict(duration=80, redraw=True),
+                                      fromcurrent=True, transition=dict(duration=0))]),
+                dict(label="⏸ Pause", method="animate",
+                     args=[[None], dict(frame=dict(duration=0, redraw=False),
+                                        mode="immediate", transition=dict(duration=0))]),
+            ],
+        )],
+    )
+
+    frames = []
+    for i in range(num_interp + 1):
+        frames.append(go.Frame(
+            data=[go.Scattermap(
+                lon=[route_lons[i]],
+                lat=[route_lats[i]],
+                mode="markers",
+                marker=dict(size=18, color=truck_color, symbol="triangle-up"),
+                name="Truck",
+                hovertemplate=f"{escape(shipment_id)}<extra></extra>",
+            )],
+            name=f"step_{i}",
+        ))
+    fig.frames = frames
+
+    map_toggle = st.toggle("Dark map", key="map_dark", value=state.get("map_dark", False))
+    if map_toggle != state.get("map_dark", False):
+        state.map_dark = map_toggle
+
+    st.plotly_chart(fig, theme=None, config={"displayModeBar": False})
+    st.caption(f"Route: {escape(origin)} → {escape(destination)} · "
+               f"Speed: {truck['speed_kmh']:.0f} km/h · "
+               f"Seal: {escape(truck['door_seal_status'])}")
+
+
+# ── View 2: Orders & Package Forensics ──────────────────────────────
+def view_orders_forensics(df):
+    from backend.packages import detect_cargo_anomalies, get_shipment_packages, export_forensic_incident_packet
+
+    anomalies = detect_cargo_anomalies()
+    rule_counts = {
+        "MISSING_IN_TRANSIT": sum(1 for a in anomalies if a["anomaly_type"] == "MISSING_IN_TRANSIT"),
+        "UNAUTHORIZED_SEAL_BREACH": sum(1 for a in anomalies if a["anomaly_type"] == "UNAUTHORIZED_SEAL_BREACH"),
+        "SUSPECTED_PILFERAGE": sum(1 for a in anomalies if a["anomaly_type"] == "SUSPECTED_PILFERAGE"),
+        "GPS_BLACKOUT_HIJACK_RISK": sum(1 for a in anomalies if a["anomaly_type"] == "GPS_BLACKOUT_HIJACK_RISK"),
+        "CARGO_TRACTOR_SPLIT": sum(1 for a in anomalies if a["anomaly_type"] == "CARGO_TRACTOR_SPLIT"),
+    }
+    rule_labels = {
+        "MISSING_IN_TRANSIT": "Missing in Transit",
+        "UNAUTHORIZED_SEAL_BREACH": "Seal Breach",
+        "SUSPECTED_PILFERAGE": "Suspected Pilferage",
+        "GPS_BLACKOUT_HIJACK_RISK": "GPS Blackout",
+        "CARGO_TRACTOR_SPLIT": "Cargo Tractor Split",
+    }
+    rule_icons = ["alert", "shield", "box", "clock", "truck"]
+    rule_colors = [RED, RED, AMBER, RED, AMBER]
+
+    rule_items = []
+    for i, (key, count) in enumerate(rule_counts.items()):
+        rule_items.append((rule_labels[key], count, rule_colors[i], rule_icons[i]))
+    cards(rule_items, max(sum(rule_counts.values()), 1))
+    st.write("")
+
+    tab_ledger, tab_custody = st.tabs(["Shipment Ledger", "SHP-101 Chain of Custody"])
+
+    with tab_ledger:
+        a, b, c = st.columns([2, 1, 1], vertical_alignment="bottom")
+        query = a.text_input("Search", placeholder="Package ID, SKU, or shipment", icon=":material/search:", key="pkg_query").strip()
+        status_filter = b.selectbox("Status", ["All", "IN_TRANSIT", "DELIVERED", "MISSING", "TAMPERED"], key="pkg_status")
+        ship_filter = c.selectbox("Shipment", ["All", *df.id.tolist()], key="pkg_ship")
+
+        pkg_rows = []
+        for sid in df.id.tolist():
+            if ship_filter != "All" and sid != ship_filter:
+                continue
+            data = get_shipment_packages(sid)
+            for pkg in data.get("packages", []):
+                pkg_rows.append({
+                    "Shipment ID": sid,
+                    "Package ID": pkg["package_id"],
+                    "SKU": pkg["sku"],
+                    "Units": pkg["units_per_box"],
+                    "Status": pkg["current_status"],
+                    "Last Checkpoint": pkg["last_checkpoint"],
+                    "RFID": pkg.get("rfid_tag", ""),
+                })
+
+        if pkg_rows:
+            pdf = pd.DataFrame(pkg_rows)
+            if query:
+                mask = (pdf["Package ID"].str.contains(query, case=False, regex=False) |
+                        pdf["SKU"].str.contains(query, case=False, regex=False) |
+                        pdf["Shipment ID"].str.contains(query, case=False, regex=False))
+                pdf = pdf[mask]
+            if status_filter != "All":
+                pdf = pdf[pdf["Status"] == status_filter]
+
+            st.caption(f"{len(pdf)} packages found")
+            table(pdf)
+            csv_bytes = pdf.to_csv(index=False).encode("utf-8")
+            st.download_button("Download CSV", csv_bytes, "package_ledger.csv", "text/csv", key="pkg_csv")
+        else:
+            st.info("No packages match the current filters.")
+
+    with tab_custody:
+        sid = "SHP-101"
+        data = get_shipment_packages(sid)
+        pkgs = data.get("packages", [])
+        total = data.get("expected_count", 0)
+        verified = data.get("verified_count", 0)
+        missing = data.get("missing_count", 0)
+        loss_value = data.get("loss_value_usd", 0.0)
+        seal = data.get("seal_status", "UNKNOWN")
+        custody = data.get("custody_stage", "UNKNOWN")
+
+        intact_pct = (verified / total * 100) if total > 0 else 0
+        col_a, col_b = st.columns([2, 1])
+        with col_a:
+            st.html(f"""<div style="padding:16px;background:{CARD};border:1px solid {BORDER};border-radius:12px;margin-bottom:12px">
+            <div style="font-size:13px;color:#64748B;font-weight:600;margin-bottom:8px">Chain of Custody Status</div>
+            <div style="display:flex;align-items:baseline;gap:12px;margin-bottom:12px">
+              <span style="font-size:32px;font-weight:800;color:{NAVY}">{verified}/{total}</span>
+              <span style="font-size:14px;color:{GREEN if missing == 0 else RED};font-weight:600">
+                {int(intact_pct)}% intact</span>
+            </div>
+            <div style="font-size:14px;color:{RED if loss_value > 0 else '#64748B'};font-weight:600;margin-bottom:6px">
+              ${loss_value:,.0f} in losses
+            </div>
+            <div style="font-size:12px;color:#64748B">
+              Seal: <b style="color:{RED if seal == 'BREACHED' else GREEN}">{seal}</b> ·
+              Custody: <b style="color:{RED if custody == 'COMPROMISED' else BLUE}">{custody}</b>
+            </div></div>""")
+
+        with col_b:
+            st.html(f"""<div style="padding:16px;background:{CARD};border:1px solid {BORDER};border-radius:12px">
+            <div style="font-size:13px;color:#64748B;font-weight:600;margin-bottom:8px">Package Manifest</div>""")
+            for i, pkg in enumerate(pkgs):
+                is_missing = pkg["current_status"] in ("MISSING", "TAMPERED")
+                bg = "#FEF2F2" if is_missing else "#F0FDF4"
+                border = RED if is_missing else GREEN
+                icon = "✗" if is_missing else "✓"
+                st.html(f"""<div style="padding:6px 10px;margin-bottom:4px;background:{bg};
+                border-left:3px solid {border};border-radius:4px;font-size:12px;display:flex;justify-content:space-between">
+                <span>{escape(pkg['package_id'])}</span>
+                <span style="color:{border};font-weight:700">{icon} {pkg['current_status']}</span></div>""")
+            st.html("</div>")
+
+        st.write("")
+        if st.button("Export Forensic Incident Packet (SHA-256)", type="primary", key="forensic_export"):
+            packet = export_forensic_incident_packet(sid)
+            packet_json = json.dumps(packet, indent=2, default=str)
+            st.download_button("Download Forensic JSON", packet_json, f"forensic_{sid}.json", "application/json", key="forensic_dl")
+            st.success(f"Packet generated · SHA-256: {packet.get('packet_sha256', 'N/A')[:32]}…")
+
+        with st.expander("Raw RFID Scan Timeline", expanded=False):
+            scans = data.get("scan_timeline", [])
+            if scans:
+                sdf = pd.DataFrame(scans)
+                st.dataframe(sdf, hide_index=True, width="stretch")
+            else:
+                st.caption("No scan events recorded.")
+
+
+# ── View 3: Inventory & Bulk (s, Q) ─────────────────────────────────
+def view_inventory_bulk(df):
+    from backend.inventory import (
+        get_inventory_kpis, predict_inventory_shortages, get_sawtooth_series,
+        compute_advanced_inventory_metrics, get_replenishment_policy,
+        update_replenishment_policy, calculate_bulk_order_plan, consolidate_bulk_orders,
+        get_bulk_orders, approve_bulk_order, find_rebalance_options,
+        execute_interbranch_transfer,
+    )
+
+    forecast = predict_inventory_shortages(horizon_days=14)
+    if forecast.empty:
+        st.info("No inventory records available.")
+        return
+
+    k = get_inventory_kpis(forecast)
+
+    cards([
+        ("Critical SKUs", k["critical_count"], RED, "alert"),
+        ("Warning SKUs", k["warning_count"], AMBER, "clock"),
+        ("Healthy SKUs", k["healthy_count"], GREEN, "check"),
+        ("Est. reorder cost", f"${k['total_reorder_value']:,.2f}", NAVY, "cost"),
+    ], max(k["total_skus"], 1))
+    st.write("")
+
+    with st.expander("Replenishment Policy Settings", expanded=False):
+        policy = get_replenishment_policy()
+        col1, col2 = st.columns(2)
+        with col1:
+            auto_enabled = st.toggle("Auto-replenish enabled", value=bool(policy.get("auto_replenish_enabled", 1)), key="pol_auto")
+            auto_limit = st.number_input("Auto-approve limit (USD)", min_value=0.0, value=float(policy.get("auto_approve_limit_usd", 5000.0)), step=500.0, key="pol_limit")
+        with col2:
+            prefer_rebal = st.toggle("Prefer interbranch rebalance", value=bool(policy.get("prefer_interbranch_rebalance", 1)), key="pol_rebal")
+            consolidate = st.toggle("Consolidate bulk orders", value=bool(policy.get("consolidate_bulk_orders", 1)), key="pol_consol")
+        if st.button("Save Policy", key="save_policy"):
+            update_replenishment_policy(
+                auto_replenish_enabled=int(auto_enabled),
+                auto_approve_limit_usd=auto_limit,
+                prefer_interbranch_rebalance=int(prefer_rebal),
+                consolidate_bulk_orders=int(consolidate),
+            )
+            st.toast("Policy saved.")
+
+    tab_forecast, tab_bulk, tab_consolidation = st.tabs(["Forecast & Sawtooth", "Bulk PO Approvals (3-Tier HITL)", "Consolidation & Rebalancing"])
+
+    with tab_forecast:
+        col_sel, col_chart = st.columns([1, 3])
+        with col_sel:
+            branch = st.selectbox("Branch", sorted(forecast.branch.unique()), key="inv_branch")
+            items = forecast[forecast.branch == branch].set_index("sku", drop=False)
+            sku = st.selectbox("SKU", items.index.tolist(), format_func=lambda s: f"{s} · {items.loc[s, 'item_name']}", key="inv_sku")
+            item = items.loc[sku]
+
+        with col_chart:
+            saw = get_sawtooth_series(sku=sku, branch=branch, horizon_days=14)
+            if "error" not in saw:
+                metrics = compute_advanced_inventory_metrics(sku=sku, branch=branch)
+                series = saw["series"]
+                days = [p["day"] for p in series]
+                stocks = [p["stock"] for p in series]
+
+                fig = go.Figure()
+                fig.add_trace(go.Scatter(x=days, y=stocks, mode="lines", line_shape="hv",
+                                          line=dict(color=COBALT, width=2.5), name="Projected stock",
+                                          hovertemplate="Day %{x}: %{y:.0f} units<extra></extra>"))
+                fig.add_hline(y=saw["rop"], line_dash="dash", line_color=AMBER,
+                               annotation_text=f"ROP {saw['rop']:.0f}", annotation_font_color=AMBER)
+                fig.add_hline(y=saw["safety_stock"], line_dash="dot", line_color=RED,
+                               annotation_text=f"SS {saw['safety_stock']:.0f}", annotation_font_color=RED)
+                fig.add_hrect(y0=0, y1=saw["safety_stock"], fillcolor="#FEF2F2", line_width=0, layer="below")
+
+                lead_win = saw.get("lead_time_window", {})
+                if lead_win:
+                    fig.add_vrect(x0=lead_win.get("start_day", 0), x1=lead_win.get("end_day", 0),
+                                   fillcolor="#DBEAFE", opacity=0.15, line_width=0)
+
+                fig.update_layout(height=320, margin=dict(t=24, b=0, l=0, r=12),
+                                   plot_bgcolor="white", font=dict(color="#64748B"),
+                                   xaxis=dict(title="Day", dtick=1),
+                                   yaxis=dict(title="Units", gridcolor="#EEF2F7", rangemode="tozero"))
+                st.plotly_chart(fig, theme=None, config={"displayModeBar": False})
+
+                if "error" not in metrics:
+                    mc1, mc2, mc3 = st.columns(3)
+                    mc1.metric("WAPE", f"{metrics['wape']:.1%}")
+                    mc2.metric("MAE", f"{metrics['mae']:.1f} units")
+                    mc3.metric("ADI", f"{metrics['adi']:.2f}" + (" (intermittent)" if metrics["is_intermittent"] else ""))
+
+            plan = calculate_bulk_order_plan(branch=branch, sku=sku)
+            if "error" not in plan:
+                st.write("")
+                tier_html = '<div style="display:flex;gap:8px;flex-wrap:wrap">'
+                for tier in plan.get("tiers", []):
+                    bg = "#EFF6FF" if plan["tier_applied"].startswith(tier["tier"]) else "#F8FAFC"
+                    border = COBALT if plan["tier_applied"].startswith(tier["tier"]) else BORDER
+                    tier_html += f"""<div style="flex:1;min-width:120px;padding:10px 14px;background:{bg};
+                    border:1px solid {border};border-radius:8px;text-align:center">
+                    <div style="font-size:12px;color:#64748B;font-weight:600">{tier['tier']}</div>
+                    <div style="font-size:18px;font-weight:800;color:{NAVY};margin:4px 0">${tier['unit_price']:.2f}</div>
+                    <div style="font-size:11px;color:#94A3B8">{tier['min_units']}+ units</div></div>"""
+                tier_html += '</div>'
+                st.html(tier_html)
+
+    with tab_bulk:
+        role = st.session_state.get("nav_role", "Logistics Manager")
+        can_approve = role in ("Logistics Manager", "Warehouse Ops")
+
+        pending_orders = get_bulk_orders(status="PENDING_APPROVAL")
+        dispatched_orders = get_bulk_orders(status="DISPATCHED")
+
+        if pending_orders:
+            st.subheader(f"Pending Approval ({len(pending_orders)})")
+            for po in pending_orders:
+                with st.container(border=True):
+                    hdr_col, act_col = st.columns([4, 1], vertical_alignment="center")
+                    with hdr_col:
+                        alloc_str = " · ".join(f"{br}: {qty:,}" for br, qty in po.get("allocations", {}).items())
+                        st.html(f"""<div style="padding:4px 0">
+                        <b style="color:{NAVY};font-size:14px">{escape(po['po_id'])}</b>
+                        <span style="font-size:12px;color:#64748B;margin-left:12px">{escape(po['sku'])}</span><br>
+                        <span style="font-size:13px;color:#64748B">{alloc_str}</span><br>
+                        <span style="font-size:12px;color:#64748B">
+                          {po['total_units']:,} units · {po['pallets']} pallets · ${po['total_cost_usd']:,.2f} ·
+                          {escape(po['transport_mode'])}</span></div>""")
+                    with act_col:
+                        if can_approve:
+                            if st.button("Approve", key=f"approve_{po['po_id']}", type="primary", width="stretch"):
+                                result = approve_bulk_order(po["po_id"])
+                                if result.get("success"):
+                                    done(f"Approved {po['po_id']} → dispatched {result['shipment_id']}", result.get("shipment_id"))
+                                else:
+                                    st.error(result.get("error", "Approval failed"))
+                        else:
+                            st.caption("Read-only role")
+        else:
+            st.success("No bulk orders pending approval.")
+
+        if dispatched_orders:
+            st.write("")
+            st.subheader(f"Recently Dispatched ({len(dispatched_orders)})")
+            for po in dispatched_orders[:5]:
+                alloc_str = " · ".join(f"{br}: {qty:,}" for br, qty in po.get("allocations", {}).items())
+                st.html(f"""<div style="padding:8px 12px;background:{CARD};border:1px solid {BORDER};
+                border-radius:8px;margin-bottom:6px;font-size:13px">
+                <b style="color:{NAVY}">{escape(po['po_id'])}</b> · {escape(po['sku'])} ·
+                {alloc_str} · ${po['total_cost_usd']:,.2f} ·
+                <span style="color:{GREEN}">{escape(po['status'])}</span></div>""")
+
+    with tab_consolidation:
+        rebalance_opts = find_rebalance_options()
+        if not rebalance_opts:
+            st.info("No rebalance opportunities found — all branches are above safety stock.")
+        else:
+            comp_rows = []
+            for opt in rebalance_opts:
+                comp_rows.append({
+                    "From": opt["from_branch"],
+                    "To": opt["to_branch"],
+                    "SKU": opt["sku"],
+                    "Qty": opt["transfer_qty"],
+                    "Distance (km)": opt["distance_km"],
+                    "CO2e (kg)": opt["co2e_kg"],
+                    "Cost ($)": opt["estimated_cost_usd"],
+                    "Days gained": opt["days_cover_gained"],
+                })
+            rdf = pd.DataFrame(comp_rows)
+            table(rdf)
+
+            st.write("")
+            sel_idx = st.selectbox("Select transfer", range(len(rebalance_opts)),
+                                    format_func=lambda i: f"{rebalance_opts[i]['from_branch']} → {rebalance_opts[i]['to_branch']} · {rebalance_opts[i]['sku']} · {rebalance_opts[i]['transfer_qty']} units",
+                                    key="rebal_sel")
+            opt = rebalance_opts[sel_idx]
+            if st.button("Execute Transfer", type="primary", key="exec_xfer"):
+                result = execute_interbranch_transfer(
+                    from_branch=opt["from_branch"],
+                    to_branch=opt["to_branch"],
+                    sku=opt["sku"],
+                    qty=opt["transfer_qty"],
+                )
+                if result.get("success"):
+                    done(f"Transferred {opt['transfer_qty']} units of {opt['sku']} from {opt['from_branch']} to {opt['to_branch']}.")
+                else:
+                    st.error(result.get("error", "Transfer failed"))
+
+
+# ── View 4: Supplier Scorecard (CP3) ────────────────────────────────
+def view_supplier_scorecard(df):
+    try:
+        from backend import suppliers
+        has_suppliers = True
+    except ImportError:
+        has_suppliers = False
+
+    if has_suppliers:
+        scorecards = suppliers.get_supplier_scorecard()
+        if scorecards:
+            panel_heading("Supplier Scorecards", f"{len(scorecards)} suppliers")
+            sc_rows = []
+            for sc in scorecards:
+                sc_rows.append({
+                    "Supplier": sc["supplier_name"],
+                    "Score": sc["score"],
+                    "Tier": sc["trust_tier"],
+                    "OTIF %": sc.get("metrics", {}).get("otif_score", 0),
+                    "Quality": sc.get("metrics", {}).get("quality_score", 0),
+                    "Compliance": sc.get("compliance_gate", ""),
+                })
+            scdf = pd.DataFrame(sc_rows)
+            table(scdf)
+
+            st.write("")
+            fig = px.bar(scdf, x="Supplier", y="Score", color="Tier",
+                         color_discrete_map={
+                             "TRUSTED": GREEN, "MONITOR": AMBER,
+                             "AT_RISK": RED, "RESTRICTED": "#7C3AED"
+                         },
+                         text="Score", range_y=[0, 100])
+            fig.update_layout(height=280, showlegend=True, margin=dict(t=24, b=0, l=0, r=0),
+                               plot_bgcolor="white", font=dict(color="#64748B"),
+                               yaxis=dict(title="Weighted Score", gridcolor="#EEF2F7"))
+            st.plotly_chart(fig, theme=None, config={"displayModeBar": False})
+
+            for sc in scorecards:
+                tier = sc.get("trust_tier", "MONITOR")
+                tier_colors = {"TRUSTED": GREEN, "MONITOR": AMBER, "AT_RISK": RED, "RESTRICTED": "#7C3AED"}
+                ink = tier_colors.get(tier, AMBER)
+                gate = sc.get("compliance_gate", "PASS")
+                gate_html = f'<span style="color:{GREEN};font-weight:700">PASS</span>' if gate == "PASS" else f'<span style="color:{RED};font-weight:700">FAIL · {escape(gate)}</span>'
+                st.html(f"""<div style="padding:10px 14px;background:{CARD};border:1px solid {BORDER};
+                border-left:3px solid {ink};border-radius:8px;margin-bottom:6px;display:flex;
+                justify-content:space-between;align-items:center">
+                <span style="font-weight:600;color:{NAVY}">{escape(sc.get("supplier_name", "Unknown"))}</span>
+                <span>
+                  <span class="pill" style="color:{ink};background:{SURFACE.get(ink, '#FEF0C7')}">{tier}</span>
+                  <span style="margin-left:12px;font-size:13px">Compliance: {gate_html}</span>
+                </span></div>""")
+
+            st.write("")
+            if hasattr(suppliers, "get_dual_sourcing_allocation"):
+                panel_heading("Dynamic Dual-Sourcing Calculator", "Risk-adjusted allocation")
+                sku_list = sorted(set(df.sku)) if "sku" in df.columns else sorted(set(df.supplier))
+                sel_sku = st.selectbox("SKU for dual-sourcing", sku_list, key="dual_sup")
+                total_qty = st.number_input("Total units", min_value=50, value=500, step=50, key="dual_qty")
+                alloc = suppliers.get_dual_sourcing_allocation(sel_sku, int(total_qty))
+                if alloc:
+                    ac1, ac2 = st.columns(2)
+                    ac1.metric("Primary allocation", f"{alloc.get('primary_allocation', 0):,} units",
+                               delta=f"{alloc.get('primary_supplier_id', 'N/A')} · {alloc.get('primary_tier', '')}")
+                    ac2.metric("Secondary allocation", f"{alloc.get('secondary_allocation', 0):,} units",
+                               delta=f"{alloc.get('secondary_supplier_id', 'N/A')} · {alloc.get('secondary_tier', '')}")
+                    st.caption(alloc.get("rationale", ""))
+    else:
+        st.info("Supplier scorecard module not yet merged. Showing live shipment summary instead.")
+        supplier_summary = df.groupby("supplier").agg(
+            Total=("id", "count"),
+            Delayed=("status", lambda s: (s == "Delayed").sum()),
+            Missing=("status", lambda s: (s == "Missing").sum()),
+            Delivered=("status", lambda s: (s == "Delivered").sum()),
+        ).reset_index()
+        supplier_summary["On-time %"] = ((supplier_summary["Delivered"] / supplier_summary["Total"]) * 100).round(1)
+        table(supplier_summary)
+
+        from backend.packages import detect_cargo_anomalies
+        anomalies = detect_cargo_anomalies()
+        if anomalies:
+            st.write("")
+            panel_heading("Active Cargo Anomalies", f"{len(anomalies)} detected")
+            for a in anomalies[:10]:
+                sev = a.get("severity", "HIGH")
+                ink = RED if sev == "CRITICAL" else AMBER
+                st.html(f"""<div style="padding:8px 12px;background:{CARD};border:1px solid {BORDER};
+                border-left:3px solid {ink};border-radius:8px;margin-bottom:4px;font-size:13px">
+                <b style="color:{ink}">{escape(a['anomaly_type'])}</b> · {escape(a['shipment_id'])} ·
+                {escape(a['description'])}</div>""")
+
+
+# ── View 5: Carbon & UN SDGs ────────────────────────────────────────
+def view_carbon_sdgs(df):
+    from backend.carbon import (
+        get_sdg_dashboard_metrics, optimize_pareto_modes,
+        export_scope3_audit_bundle, AVIATION_RFI_MULTIPLIER,
+    )
+
+    rfi_on = st.toggle(f"Include {AVIATION_RFI_MULTIPLIER}x Aviation Radiative Forcing Index (RFI)", key="carbon_rfi")
+
+    sdg = get_sdg_dashboard_metrics(include_aviation_rfi=rfi_on)
+
+    total_co2e = sdg["sdg_9"]["total_co2e_kg"]
+    total_inv_value = sdg["sdg_9"]["total_inventory_value_usd"]
+    overstock_pct = sdg["sdg_12"]["12_2_overstock_ratio_pct"]
+    theft_usd = sdg["sdg_12"]["12_5_theft_and_shrinkage_flagged_usd"]
+    audit_count = sdg["sdg_12"]["12_6_audit_events_logged"]
+    budget_pct = sdg["sdg_13"]["13_2_2_co2e_budget_utilization_pct"]
+
+    cards([
+        ("Total CO2e", f"{total_co2e:,.0f} kg", NAVY, "leaf"),
+        ("CO2e / $ inventory", f"{sdg['sdg_9']['9_4_1_kg_co2e_per_usd']:.4f}", BLUE, "cost"),
+        ("Overstock ratio", f"{overstock_pct:.0f}%", AMBER, "box"),
+        ("Theft flagged", f"${theft_usd:,.0f}", RED, "alert"),
+        ("Budget util.", f"{budget_pct:.1f}%", COBALT, "clock"),
+    ], max(len(df), 1))
+    st.write("")
+
+    col_left, col_right = st.columns([1, 1])
+
+    with col_left:
+        panel_heading("Fleet Scope 3 Emissions", "GLEC v3.2 / ISO 14083")
+        modal_split = sdg["sdg_9"]["9_1_2_modal_split"]
+        if modal_split:
+            modes = list(modal_split.keys())
+            co2e_vals = [modal_split[m]["co2e_kg"] for m in modes]
+            pct_vals = [modal_split[m]["pct"] for m in modes]
+
+            mode_colors = {
+                "Rail (US diesel avg)": GREEN,
+                "Truckload Dry Van": COBALT,
+                "LTL Dry Van": AMBER,
+                "Air Freight": RED,
+            }
+            colors = [mode_colors.get(m, NAVY) for m in modes]
+
+            fig = go.Figure(go.Pie(labels=modes, values=co2e_vals, hole=0.6, sort=False,
+                                    marker=dict(colors=colors, line=dict(color="white", width=2)),
+                                    textinfo="none", hovertemplate="%{label}<br>%{value:.1f} kg CO2e (%{percent})<extra></extra>"))
+            fig.update_layout(height=220, showlegend=True, legend=dict(font=dict(size=11), orientation="h", y=-0.15),
+                               margin=dict(t=10, b=40, l=0, r=0),
+                               annotations=[dict(text=f"<b>{total_co2e:,.0f}</b><br><span style='font-size:11px;color:#64748B'>kg CO2e</span>",
+                                                x=0.5, y=0.5, showarrow=False, font=dict(size=20, color=NAVY))])
+            st.plotly_chart(fig, theme=None, config={"displayModeBar": False})
+
+    with col_right:
+        panel_heading("3-Mode Pareto Comparison", "Cost vs Time vs CO2e")
+        units_input = st.number_input("Shipment units", min_value=50, value=500, step=50, key="pareto_units")
+        dist_input = st.number_input("Distance (km)", min_value=50.0, value=300.0, step=50.0, key="pareto_dist")
+        preset = st.selectbox("Optimization preset", ["Balanced", "Eco-First", "Crisis"], key="pareto_preset")
+
+        pareto = optimize_pareto_modes(units=units_input, distance_km=dist_input,
+                                        include_aviation_rfi=rfi_on, preset=preset)
+        if pareto:
+            p_df = pd.DataFrame(pareto)
+            max_hours = p_df["lead_time_hours"].max()
+            fig = px.scatter(p_df, x="lead_time_hours", y="cost_usd", size="co2e_kg",
+                             color="mode", hover_name="mode",
+                             color_discrete_map={
+                                 "Rail": GREEN, "Truckload Dry Van": COBALT, "Air Express": RED,
+                             },
+                             size_max=30,
+                             labels={"lead_time_hours": "Lead Time (hours)", "cost_usd": "Cost ($)",
+                                     "mode": "Transport Mode"})
+            fig.update_layout(height=260, margin=dict(t=10, b=0, l=0, r=12),
+                               plot_bgcolor="white", font=dict(color="#64748B"),
+                               xaxis=dict(range=[0, max_hours * 1.15], title="Lead Time (hours)"),
+                               yaxis=dict(title="Cost ($)"))
+            st.plotly_chart(fig, theme=None, config={"displayModeBar": False})
+
+            winner = next((p for p in pareto if p.get("is_winner")), pareto[0])
+            st.success(f"Winner: **{winner['mode']}** — score {winner['normalized_score']:.3f} · "
+                        f"${winner['cost_usd']:,.0f} · {winner['lead_time_hours']:.0f}h · {winner['co2e_kg']:.0f} kg CO2e")
+
+    st.write("")
+    panel_heading("UN Sustainable Development Goals", "Alignment dashboard")
+    sdg_rows = [
+        ("SDG 9", "Industry, Innovation & Infrastructure", f"9.4.1 CO2e/$: {sdg['sdg_9']['9_4_1_kg_co2e_per_usd']:.4f}", BLUE),
+        ("SDG 12", "Responsible Consumption & Production", f"12.2 Overstock: {overstock_pct:.0f}% · 12.5 Theft: ${theft_usd:,.0f} · 12.6 Audits: {audit_count}", AMBER),
+        ("SDG 13", "Climate Action", f"13.1 Total: {total_co2e:,.0f} kg · 13.2.2 Budget: {budget_pct:.1f}%", GREEN),
+    ]
+    for goal, title, metrics, color in sdg_rows:
+        st.html(f"""<div style="padding:12px 16px;background:{CARD};border:1px solid {BORDER};
+        border-left:3px solid {color};border-radius:8px;margin-bottom:6px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-weight:700;color:{NAVY};font-size:14px">{goal}</span>
+          <span style="font-size:12px;color:#64748B">{title}</span></div>
+        <div style="font-size:13px;color:#64748B;margin-top:4px">{metrics}</div></div>""")
+
+    st.write("")
+    col_exp, col_audit = st.columns(2)
+    with col_exp:
+        csv_content, csv_name = export_scope3_audit_bundle("csv", include_aviation_rfi=rfi_on)
+        st.download_button("Export Scope 3 CSV", csv_content, csv_name, "text/csv", key="scope3_csv")
+        json_content, json_name = export_scope3_audit_bundle("json", include_aviation_rfi=rfi_on)
+        st.download_button("Export Scope 3 JSON", json_content, json_name, "application/json", key="scope3_json")
+    with col_audit:
+        from backend.db import verify_audit_chain
+        chain = verify_audit_chain()
+        valid = chain.get("valid", False)
+        entries = chain.get("total_entries", 0)
+        ink = GREEN if valid else RED
+        st.html(f"""<div style="padding:12px 16px;background:{CARD};border:1px solid {BORDER};
+        border-radius:8px">
+        <div style="font-size:13px;font-weight:600;color:#64748B;margin-bottom:6px">Audit Chain Status</div>
+        <div style="font-size:14px;color:{ink};font-weight:700">{'Valid' if valid else 'Broken'} · {entries} entries</div>
+        <div style="font-size:12px;color:#94A3B8;margin-top:4px">{escape(chain.get('details', ''))}</div></div>""")
+
+
+# ── Legacy Day 1 views (kept working) ────────────────────────────────
+def distribution(df):
+    counts = df.status.value_counts().reindex(list(dict.fromkeys([*STATUS, *df.status])), fill_value=0)
+    colors = [MARKERS.get(s, NAVY) for s in counts.index]
+    fig = go.Figure(go.Pie(labels=counts.index, values=counts.values, hole=.76, sort=False,
+                           direction="clockwise", marker=dict(colors=colors, line=dict(color="white", width=3)),
+                           textinfo="none", hovertemplate="%{label} · %{value} (%{percent})<extra></extra>"))
+    fig.update_layout(height=184, showlegend=False, margin=dict(t=3, b=3, l=0, r=0),
+                      annotations=[dict(text=f"<b>{len(df)}</b>", x=.5, y=.56, showarrow=False,
+                                        font=dict(size=30, color=NAVY)),
+                                   dict(text="Shipments", x=.5, y=.36, showarrow=False,
+                                        font=dict(size=12, color="#64748B"))])
+    st.plotly_chart(fig, theme=None, config={"displayModeBar": False})
+    rows = "".join(f'<div class="row"><div><i class="dot" style="color:{color}"></i>{escape(s)}</div>'
+                   f'<b>{n}</b><span style="width:46px;text-align:right">{n/len(df):.0%}</span></div>'
+                   for (s, n), color in zip(counts.items(), colors))
+    st.html(f"<div>{rows}</div>")
+
+
+def shipment_map(df):
+    if df.empty:
+        st.info("No shipments to map.")
+        return
+    mapped = ship.get_shipment_map_data(df).dropna(subset=["lat", "lon"]).copy()
+    if mapped.empty:
+        st.info("No coordinates available for these shipments.")
+        return
+    mapped["priority"] = mapped.status.map({s: i for i, s in enumerate(STATUS)}).fillna(9)
+    hubs = []
+    for (lat, lon), group in mapped.sort_values("priority", kind="stable").groupby(["lat", "lon"]):
+        lines = [f"{r['id']} · {r['status']} · {r['supplier']}\n"
+                 f"{r['current_location']} → {r['to']} · Due {r['due_date']}"
+                 for r in group.to_dict("records")]
+        badges = [{"status": s, "color": MARKERS.get(s, NAVY), "count": int(n),
+                   "text": "#0F172A" if s == "Delayed" else "#FFFFFF"}
+                  for s, n in group.status.value_counts(sort=False).items()]
+        hubs.append(dict(lat=float(lat), lon=float(lon), status=group.iloc[0].status,
+                         badges=badges, title="\n\n".join(lines),
+                         details="<br><br>".join(escape(s).replace("\n", "<br>") for s in lines)))
+    fig = _carto_fig(pd.DataFrame(hubs))
+    st.plotly_chart(fig, theme=None, config={"displayModeBar": "hover"})
+    st.caption("Simulated locations · No GPS feed. Shared hubs group shipments by priority.")
+
+
+def _carto_fig(points):
+    span = max(points.lat.max() - points.lat.min(), points.lon.max() - points.lon.min(), .05)
+    fig = px.scatter_map(points, lat="lat", lon="lon", color="status", color_discrete_map=MARKERS,
+                  center=dict(lat=(points.lat.max()+points.lat.min())/2,
+                              lon=(points.lon.max()+points.lon.min())/2),
+                  zoom=min(10, math.log2(105 / span)), custom_data=["details"],
+                  map_style="carto-positron")
+    fig.update_traces(marker_size=16, marker_opacity=.95, hovertemplate="%{customdata[0]}<extra></extra>")
+    fig.update_layout(height=330, showlegend=False, margin=dict(t=0, b=0, l=0, r=0))
+    return fig
 
 
 def tracker(df):
@@ -441,9 +1250,9 @@ def tracker(df):
     if not urgent.empty:
         urgent = urgent.sort_values("status", ascending=False, kind="stable")
         first = urgent.iloc[0]
-        with st.container(key="incidents" if stats["missing"] else "delays"):
+        with st.container():
             info, action = st.columns([4, 1], vertical_alignment="center")
-            info.html(f"""<div class="issue"><b>{len(urgent)} requiring attention</b>
+            info.html(f"""<div class="notice"><b>{len(urgent)} requiring attention</b>
             {escape(first.id)} · {escape(first.status)} · {escape(first["from"])} → {escape(first.to)}
             </div>""")
             with action.popover("Review", icon=":material/priority_high:", width="stretch"):
@@ -468,17 +1277,17 @@ def tracker(df):
         if len(view) == 1:
             itinerary(view.iloc[0])
         left, right = st.columns([1.9, 1])
-        with left.container(border=True, key="route"):
+        with left.container(border=True):
             panel_heading("Shipment map", f"{len(view)} of {len(df)} shipments")
             shipment_map(view)
-        with right.container(border=True, key="mix"):
+        with right.container(border=True):
             panel_heading("Status distribution", "Filtered view")
             distribution(view)
 
-        with st.container(border=True, key="records"):
+        with st.container(border=True):
             st.subheader(f"Shipment ledger  ·  {len(view)} of {len(df)}")
             table(view[["id", "status", "supplier", "from", "to", "current_location", "due_date", "last_updated"]])
-    with st.container(border=True, key="log"):
+    with st.container(border=True):
         st.subheader("Shipment timeline")
         selected = st.selectbox("Shipment history", ["All", *df.id], key="history")
         if selected != "All" and (len(view) != 1 or view.iloc[0].id != selected):
@@ -517,9 +1326,9 @@ def projection(item, qty):
         fig.add_scatter(x=[first.date], y=[first.projected_stock], mode="markers",
                         marker=dict(color=FILL[RED], size=12, line=dict(width=2, color="white")), name=f"Stockout · day {first.day}")
     fig.update_layout(height=310, hovermode="x unified", margin=dict(t=24, b=0, l=0, r=12),
-                      plot_bgcolor="white", font=dict(color="#475467"),
+                      plot_bgcolor="white", font=dict(color="#64748B"),
                       legend=dict(orientation="h", y=-.17), xaxis=dict(tickformat="%d %b", nticks=7),
-                      yaxis=dict(title="Units", gridcolor="#eef1f6", zerolinecolor="#667085", rangemode="tozero"))
+                      yaxis=dict(title="Units", gridcolor="#EEF2F7", zerolinecolor="#64748B", rangemode="tozero"))
     st.plotly_chart(fig, theme=None)
     if not zero.empty and first.day < 7:
         st.warning(f"On-hand stock runs out by day {first.day}. A new day-7 delivery leaves a gap "
@@ -553,7 +1362,7 @@ def inventory(df):
             with st.expander(f"Other shipment incidents ({len(incidents)-1})"):
                 for incident in incidents[1:]:
                     st.text(incident)
-    with st.container(border=True, key="forecast"):
+    with st.container(border=True):
         st.subheader("Stock outlook  ·  21 days")
         a, b = st.columns([1, 2])
         branch = a.selectbox("Branch", forecast.branch.unique().tolist())
@@ -564,7 +1373,7 @@ def inventory(df):
         with order:
             st.subheader("Restock shipment")
             ink = RISK[item.risk_level]
-            st.html(f"""<div class="label"><b class="pill" style="color:{ink};background:{SURFACE[ink]}">
+            st.html(f"""<div style="display:flex;align-items:center;gap:8px"><b class="pill" style="color:{ink};background:{SURFACE[ink]}">
                     {escape(item.risk_level)}</b>{item.stock_on_hand:,} on hand · {item.reliable_incoming:,} incoming</div>""")
             st.write(item.shortage_reason or f"{item.days_until_stockout:g} days of projected cover.")
             suggested = int(item.recommended_reorder_qty)
@@ -591,7 +1400,7 @@ def inventory(df):
                         done(f"Adjusted {branch} / {sku} by {delta:+,} units. Audit record saved.")
                     else:
                         st.error("Check the SKU and ensure the new balance is nonnegative.")
-    with st.container(border=True, key="order"):
+    with st.container(border=True):
         st.subheader("Restock priorities")
         if recs.empty:
             st.success("No critical or warning items require a reorder.")
@@ -599,7 +1408,7 @@ def inventory(df):
             st.caption("Select a branch and SKU above to place an order. Critical items appear first.")
             table(recs.merge(forecast[["branch", "sku", "days_until_stockout"]], on=["branch", "sku"])
                   .sort_values(["risk_level", "days_until_stockout"]))
-    with st.container(border=True, key="stock"):
+    with st.container(border=True):
         st.subheader("Inventory ledger")
         a, b, c = st.columns([2, 1, 1])
         q = a.text_input("Search inventory", placeholder="SKU, item or category", icon=":material/search:").strip()
@@ -611,56 +1420,34 @@ def inventory(df):
             table(inv.get_stock_adjustments())
 
 
-@st.fragment(run_every=2)
-def live_header(snapshot, summary):
-    """Poll during an active session. Only refresh the whole dashboard on changes."""
-    try:
-        current = db.get_database_summary()
-        shipments = ship.load_shipments()
-    except (sqlite3.Error, pd.errors.DatabaseError, OSError):
-        st.warning("Live updates unavailable. Showing the last loaded records. Retrying in 2 seconds.")
-        return
-    if current != summary or not shipments.equals(snapshot):
-        st.rerun(scope="app")
-
-    # Isometric paper stacks behind the title, drawn locally for offline demos.
-    artwork = icon_url("""
-    <g fill="none" stroke="#087C73" stroke-width=".65">
-    <path d="M0 68L62 37L124 68L62 99Z M0 60L62 29L124 60L62 91Z
-    M0 52L62 21L124 52L62 83Z M0 44L62 13L124 44L62 75Z
-    M0 36L62 5L124 36L62 67Z M0 28L62 -3L124 28L62 59Z
-    M0 20L62 -11L124 20L62 51Z M0 12L62 -19L124 12L62 43Z"/>
-    </g>""", 100)
-    st.html(f"""<div class="mast"><img src="{artwork}" alt="">
-    <div><div class="kicker">Dunder Mifflin &nbsp; / &nbsp; Operations &nbsp; · &nbsp; {date.today():%d %b %Y}</div>
-    <h1>Supply Chain Command Center</h1></div>
-    <div class="online" title="{summary['shipments']} shipments · {summary['inventory']} stock records">
-    <i class="dot"></i>SQLite · Checked {datetime.now():%H:%M:%S} · Every 2s</div></div>""")
-
-
+# ── Main ─────────────────────────────────────────────────────────────
 def main():
-    summary = db.get_database_summary()
     df = ship.load_shipments()
-    live_header(df, summary)
-    sidebar(df)
+    view = sidebar(df)
+    live_status_strip()
     if "flash" in state:
         st.success(state.pop("flash"))
-    focus = state.pop("focus_shipment", None)
-    if focus in df.id.values:
-        state.update(query="", status="All", dest="All", history=focus)
-        df = df.sort_values("id", key=lambda s: s != focus, kind="stable")
-    tracking, prediction = st.tabs([
-        ":material/local_shipping:  Shipment Tracker",
-        ":material/inventory_2:  Inventory Predictor",
-    ])
-    with tracking:
-        tracker(df)
-    with prediction:
-        inventory(df)
+
+    if view == "Live Fleet & Map":
+        view_live_fleet(df)
+    elif view == "Orders & Package Forensics":
+        view_orders_forensics(df)
+    elif view == "Inventory & Bulk (s, Q)":
+        view_inventory_bulk(df)
+    elif view == "Supplier Scorecard (CP3)":
+        view_supplier_scorecard(df)
+    elif view == "Carbon & UN SDGs":
+        view_carbon_sdgs(df)
+    else:
+        st.warning("Unknown view.")
+
+    st.divider()
+    st.html('<div style="text-align:center;padding:8px 0;font-size:11px;color:#94A3B8">'
+            'Dunder Mifflin Supply Chain Command Center · EXCEPTIONS 2026 · RVCE Bengaluru</div>')
 
 
 try:
-    from backend import inventory as inv, shipments as ship
+    from backend import inventory as inv, shipments as ship, telemetry, cloud_sync, packages
     main()
 except (sqlite3.Error, pd.errors.DatabaseError, OSError) as exc:
     st.error(f"Database operation failed. Refresh and check the latest records before retrying. {exc}")
