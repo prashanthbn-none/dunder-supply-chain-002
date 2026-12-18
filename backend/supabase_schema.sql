@@ -103,6 +103,61 @@ ALTER TABLE sync_events REPLICA IDENTITY FULL;
 ALTER TABLE truck_telemetry_mirror REPLICA IDENTITY FULL;
 ALTER TABLE audit_log_mirror REPLICA IDENTITY FULL;
 
+-- ============================================================
+-- CHECKPOINT 3: Supplier Scorecard Tables (Cloud Sync)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS suppliers_mirror (
+    id BIGSERIAL PRIMARY KEY,
+    supplier_id TEXT NOT NULL UNIQUE,
+    supplier_name TEXT NOT NULL,
+    base_unit_price DOUBLE PRECISION NOT NULL,
+    esg_emission_factor DOUBLE PRECISION NOT NULL,
+    contact_email TEXT,
+    contact_phone TEXT,
+    address TEXT,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS supplier_deliveries_mirror (
+    id BIGSERIAL PRIMARY KEY,
+    supplier_id TEXT NOT NULL,
+    shipment_id TEXT NOT NULL,
+    sku TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    planned_delivery_date DATE NOT NULL,
+    actual_delivery_date DATE,
+    quantity_ordered INTEGER NOT NULL,
+    quantity_delivered INTEGER NOT NULL,
+    quantity_missing INTEGER NOT NULL DEFAULT 0,
+    quantity_tampered INTEGER NOT NULL DEFAULT 0,
+    seal_status TEXT NOT NULL DEFAULT 'INTACT',
+    lead_time_days DOUBLE PRECISION,
+    unit_cost DOUBLE PRECISION NOT NULL,
+    status TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for supplier scorecard queries
+CREATE INDEX IF NOT EXISTS idx_supplier_deliveries_supplier ON supplier_deliveries_mirror(supplier_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_supplier_deliveries_shipment ON supplier_deliveries_mirror(shipment_id);
+
+-- RLS for supplier tables
+ALTER TABLE suppliers_mirror ENABLE ROW LEVEL SECURITY;
+ALTER TABLE supplier_deliveries_mirror ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON suppliers_mirror FROM anon, authenticated;
+REVOKE ALL ON supplier_deliveries_mirror FROM anon, authenticated;
+
+GRANT SELECT ON suppliers_mirror TO anon, authenticated;
+GRANT SELECT ON supplier_deliveries_mirror TO anon, authenticated;
+
+CREATE POLICY "Allow read suppliers" ON suppliers_mirror FOR SELECT USING (true);
+CREATE POLICY "Allow read supplier_deliveries" ON supplier_deliveries_mirror FOR SELECT USING (true);
+
 -- Only add if not already in publication (idempotent)
 DO $$
 BEGIN
