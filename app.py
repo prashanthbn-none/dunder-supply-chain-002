@@ -786,7 +786,7 @@ def sidebar(df):
         st.divider()
 
         # Navigation with icons
-        nav_icons = {{
+        nav_icons = {
             "Live Fleet & Map": "🚛",
             "Orders & Package Forensics": "📦",
             "Inventory & Bulk (s, Q)": "📊",
@@ -795,7 +795,7 @@ def sidebar(df):
             "ML Models & Diagnostics": "🤖",
             "AI Co-Pilot & HITL": "🧠",
             "Carbon & UN SDGs": "🌱"
-        }}
+        }
         st.html('<div style="font-size:10.5px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.08em;padding:0 4px 8px">Navigation</div>')
         view = st.radio("view", VIEWS, key="nav_view", label_visibility="collapsed", format_func=lambda x: f"{nav_icons.get(x, '📋')}  {x}")
 
