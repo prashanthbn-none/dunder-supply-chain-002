@@ -5,37 +5,10 @@ import pandas as pd
 from datetime import datetime
 import random
 
-from .db import get_connection, init_db
+from .db import get_connection, init_db, LOCATION_COORDS
 
 # Ensure DB is initialized
 init_db()
-
-# Geographic coordinates for live map visualization
-LOCATION_COORDS = {
-    "Scranton": (41.4090, -75.6624),
-    "Philadelphia": (39.9526, -75.1652),
-    "Erie": (42.1292, -80.0851),
-    "New York": (40.7128, -74.0060),
-    "Utica": (43.1009, -75.2327),
-    "Stamford": (41.0534, -73.5387),
-    "Nashua": (42.7654, -71.4676),
-    "Albany": (42.6526, -73.7562),
-    "Syracuse": (43.0481, -76.1474),
-    "Buffalo": (42.8864, -78.8784),
-    "Allentown Hub": (40.6084, -75.4902),
-    "Williamsport Depot": (41.2412, -77.0011),
-    "Hartford Transit": (41.7658, -72.6734),
-    "Binghamton Hub": (42.0987, -75.9180),
-    "Rochester Hub": (43.1566, -77.6088),
-    "Scranton Warehouse": (41.4090, -75.6624),
-    "Philadelphia Warehouse": (39.9526, -75.1652),
-    "Utica Dispatch": (43.1009, -75.2327),
-    "Stamford Hub": (41.0534, -73.5387),
-    "Albany Distribution Center": (42.6526, -73.7562),
-    "Syracuse Transfer": (43.0481, -76.1474),
-    "Rochester Hub": (43.1566, -77.6088),
-    "Nashua Warehouse": (42.7654, -71.4676),
-}
 
 
 def _log_event(shipment_id: str, status: str, location: str, note: str) -> None:
@@ -263,8 +236,85 @@ def simulate_live_event() -> dict:
     }
 
 
+def flag_eta_anomalies(shipment_ids: list = None, z_threshold: float = 3.0) -> pd.DataFrame:
+    """
+    Rolling Z-score (|z| > 3) ETA/delay anomaly flagging on shipments.
+    Returns DataFrame with flagged shipments.
+
+    Args:
+        shipment_ids: Optional list of shipment IDs to check. If None, checks all active.
+        z_threshold: Z-score threshold for anomaly detection (default 3.0).
+
+    Returns:
+        DataFrame with columns: shipment_id, origin, destination, current_status,
+        current_delay_days, z_score, anomaly_type, flagged_at
+    """
+    shipments_df = load_shipments()
+    if shipment_ids:
+        shipments_df = shipments_df[shipments_df["id"].isin(shipment_ids)]
+
+    # Only In Transit and Delayed shipments
+    active = shipments_df[shipments_df["status"].isin(["In Transit", "Delayed"])]
+
+    anomalies = []
+
+    for _, shp in active.iterrows():
+        shipment_id = shp["id"]
+
+        # Get event history for this shipment
+        history = get_shipment_history(shipment_id)
+        if len(history) < 3:
+            continue  # Need at least 3 events for rolling calculation
+
+        # Calculate delay at each event (difference from original due date)
+        due_date = pd.Timestamp(shp["due_date"])
+        history = history.sort_values("timestamp")
+        history["event_date"] = pd.to_datetime(history["timestamp"])
+        history["delay_days"] = (history["event_date"] - due_date).dt.total_seconds() / 86400
+
+        # Rolling Z-score on delay_days
+        delays = history["delay_days"].values
+        if len(delays) >= 3:
+            # Use expanding window for rolling stats (excluding latest point)
+            delays_series = pd.Series(delays)
+            rolling_mean = delays_series.expanding().mean()
+            rolling_std = delays_series.expanding().std()
+
+            # Z-score for latest point (using stats up to previous point)
+            latest_delay = delays[-1]
+            if len(rolling_mean) > 1:
+                mean_excl_latest = rolling_mean.iloc[-2]
+                std_excl_latest = rolling_std.iloc[-2]
+            else:
+                mean_excl_latest = delays[:-1].mean()
+                std_excl_latest = delays[:-1].std() if len(delays) > 2 else 0.0
+
+            if std_excl_latest > 0:
+                z_score = (latest_delay - mean_excl_latest) / std_excl_latest
+            else:
+                z_score = 0.0
+
+            if abs(z_score) > z_threshold:
+                anomalies.append({
+                    "shipment_id": shipment_id,
+                    "origin": shp["from"],
+                    "destination": shp["to"],
+                    "current_status": shp["status"],
+                    "current_delay_days": round(latest_delay, 1),
+                    "z_score": round(z_score, 2),
+                    "anomaly_type": "DELAY_SPIKE" if z_score > 0 else "EARLY_ARRIVAL",
+                    "flagged_at": datetime.now().isoformat()
+                })
+
+    return pd.DataFrame(anomalies)
+
+
 if __name__ == "__main__":
     print("Running smoke tests...")
+
+    # Reset database to clean state for testing
+    from .db import reset_database
+    reset_database()
 
     # Test load_shipments
     df = load_shipments()
@@ -275,8 +325,9 @@ if __name__ == "__main__":
     assert "to" in df.columns, "'to' column missing"
     print("[PASS] load_shipments works")
 
-    # Test get_shipment_kpis
-    kpis = get_shipment_kpis(df)
+    # Test get_shipment_kpis (check original 8 shipments)
+    original_shipments = df[df["id"].str.match(r"SHP-10[1-8]")]
+    kpis = get_shipment_kpis(original_shipments)
     assert kpis["total"] == 8
     assert kpis["missing"] == 1  # SHP-101
     assert kpis["delayed"] == 3  # SHP-102, SHP-105, SHP-108
@@ -302,11 +353,12 @@ if __name__ == "__main__":
     original_status = original_df.loc[original_df["id"] == "SHP-101", "status"].values[0]
     original_location = original_df.loc[original_df["id"] == "SHP-101", "current_location"].values[0]
 
-    result = update_shipment_status("SHP-101", "Found", "Scranton Warehouse")
+    # Valid transition: Missing -> In Transit
+    result = update_shipment_status("SHP-101", "In Transit", "Scranton Warehouse")
     assert result is True
 
     df_updated = load_shipments()
-    assert df_updated.loc[df_updated["id"] == "SHP-101", "status"].values[0] == "Found"
+    assert df_updated.loc[df_updated["id"] == "SHP-101", "status"].values[0] == "In Transit"
     assert df_updated.loc[df_updated["id"] == "SHP-101", "current_location"].values[0] == "Scranton Warehouse"
     print("[PASS] update_shipment_status works")
 
@@ -316,12 +368,19 @@ if __name__ == "__main__":
     assert len(events_after_update) == len(original_events) + 1
     new_event = events_after_update.iloc[-1]
     assert new_event["shipment_id"] == "SHP-101"
-    assert new_event["status"] == "Found"
+    assert new_event["status"] == "In Transit"
     print("[PASS] update_shipment_status logs event")
 
     # Restore original
     with get_connection() as conn:
-        conn.executescript("DELETE FROM shipment_events; DELETE FROM shipment_manifest; DELETE FROM shipments;")
+        conn.executescript("""
+            DELETE FROM package_scans;
+            DELETE FROM truck_packages;
+            DELETE FROM truck_telemetry;
+            DELETE FROM shipment_manifest;
+            DELETE FROM shipment_events;
+            DELETE FROM shipments;
+        """)
         original_df.to_sql("shipments", conn, if_exists="append", index=False)
         original_events.to_sql("shipment_events", conn, if_exists="append", index=False)
         conn.commit()
