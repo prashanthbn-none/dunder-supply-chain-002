@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Dict, Any
 from .db import get_connection, init_db, LOCATION_COORDS, append_audit_event
 from .packages import get_reliable_incoming_for_inventory
+from .suppliers import get_supplier_reliability_params, get_dual_sourcing_allocation, get_supplier_scorecard
 
 # Ensure DB is initialized
 init_db()
@@ -471,8 +472,8 @@ def simulate_usage_day() -> dict:
 def compute_advanced_inventory_metrics(
     sku: str,
     branch: str,
-    lead_time_mean: float = 7.0,  # Reverted CP2 fixed lead-time default ahead of CP3 Supplier Scorecard (temporary fallback)
-    lead_time_std: float = 1.5,   # Reverted CP2 fixed lead-time default ahead of CP3 Supplier Scorecard (temporary fallback)
+    lead_time_mean: Optional[float] = None,  # CP3: Use supplier-specific if None
+    lead_time_std: Optional[float] = None,   # CP3: Use supplier-specific if None
     service_level: float = 0.95
 ) -> dict:
     """
@@ -491,8 +492,13 @@ def compute_advanced_inventory_metrics(
         - adi: Average Demand Interval
         - cv2: Coefficient of variation squared
     """
-    # Reverted CP2 fixed lead-time defaults (7.0/1.5) ahead of CP3 Supplier Scorecard
-    # TODO(CP3): Replace with supplier-specific lead-time mean/std from Scorecard (validated delivery performance, variance, cargo integrity)
+    # CP3: Fetch live supplier reliability parameters from Scorecard
+    reliability_params = get_supplier_reliability_params(sku)
+
+    # Use provided values or fall back to supplier-specific defaults, then to hardcoded fallbacks
+    L = lead_time_mean if lead_time_mean is not None else reliability_params.get("mean_lead_days", 7.0)
+    sigma_L = lead_time_std if lead_time_std is not None else reliability_params.get("std_lead_days", 2.0)
+
     with get_connection() as conn:
         inv_row = conn.execute("""
             SELECT * FROM inventory WHERE branch = ? AND sku = ?
@@ -516,10 +522,6 @@ def compute_advanced_inventory_metrics(
     # Demand statistics
     d = np.mean(units)  # Average daily demand
     sigma_d = np.std(units, ddof=1) if len(units) > 1 else 0.0
-
-    # Lead time parameters (use provided or from inventory)
-    L = lead_time_mean
-    sigma_L = lead_time_std
 
     # Z-score for service level
     Z = stats.norm.ppf(service_level)
@@ -901,6 +903,26 @@ def calculate_bulk_order_plan(branch: str, sku: str) -> Dict[str, Any]:
     projected_days_cover = round((ip + recommended_units) / daily_demand, 1)
     overstock_warning = projected_days_cover > 45.0
 
+    # CP3: Enrich with dual-sourcing split and supplier trust warnings
+    dual_sourcing = get_dual_sourcing_allocation(sku, recommended_units)
+
+    # Fetch supplier trust tier warnings
+    primary_supplier_id = dual_sourcing.get("primary_supplier_id")
+    secondary_supplier_id = dual_sourcing.get("secondary_supplier_id")
+
+    supplier_trust_warnings = []
+    if primary_supplier_id:
+        primary_score = get_supplier_scorecard(primary_supplier_id)
+        if primary_score and primary_score.get("trust_tier") == "RESTRICTED":
+            supplier_trust_warnings.append(f"Primary supplier {primary_score['supplier_name']} is RESTRICTED (compliance failure)")
+        elif primary_score and primary_score.get("trust_tier") == "AT_RISK":
+            supplier_trust_warnings.append(f"Primary supplier {primary_score['supplier_name']} is AT_RISK (monitor closely)")
+
+    if secondary_supplier_id:
+        secondary_score = get_supplier_scorecard(secondary_supplier_id)
+        if secondary_score and secondary_score.get("trust_tier") == "RESTRICTED":
+            supplier_trust_warnings.append(f"Secondary supplier {secondary_score['supplier_name']} is RESTRICTED (compliance failure)")
+
     return {
         "branch": branch,
         "sku": sku,
@@ -921,6 +943,8 @@ def calculate_bulk_order_plan(branch: str, sku: str) -> Dict[str, Any]:
         "tier_savings_usd": tier_savings,
         "projected_days_of_cover": projected_days_cover,
         "overstock_warning": overstock_warning,
+        "dual_sourcing_split": dual_sourcing,
+        "supplier_trust_warnings": supplier_trust_warnings,
         "tiers": [
             {"tier": "Tier 1", "min_units": rule["tier1_min"], "unit_price": rule["tier1_price"]},
             {"tier": "Tier 2", "min_units": rule["tier2_min"], "unit_price": rule["tier2_price"]},

@@ -203,6 +203,88 @@ def init_db() -> None:
             created_at TEXT NOT NULL
         );
 
+        -- ============================================================
+        -- CHECKPOINT 3: Supplier Scorecard Tables
+        -- ============================================================
+
+        -- Suppliers master table
+        CREATE TABLE IF NOT EXISTS suppliers (
+            supplier_id TEXT PRIMARY KEY,
+            supplier_name TEXT NOT NULL UNIQUE,
+            base_unit_price REAL NOT NULL,
+            esg_emission_factor REAL NOT NULL,  -- CO2e g/tonne-km
+            contact_email TEXT,
+            contact_phone TEXT,
+            address TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        -- Supplier delivery history for performance scoring
+        CREATE TABLE IF NOT EXISTS supplier_deliveries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            supplier_id TEXT NOT NULL,
+            shipment_id TEXT NOT NULL,
+            sku TEXT NOT NULL,
+            branch TEXT NOT NULL,
+            planned_delivery_date TEXT NOT NULL,
+            actual_delivery_date TEXT,
+            quantity_ordered INTEGER NOT NULL,
+            quantity_delivered INTEGER NOT NULL,
+            quantity_missing INTEGER NOT NULL DEFAULT 0,
+            quantity_tampered INTEGER NOT NULL DEFAULT 0,
+            seal_status TEXT NOT NULL DEFAULT 'INTACT',  -- INTACT, BREACHED
+            lead_time_days REAL,
+            unit_cost REAL NOT NULL,
+            status TEXT NOT NULL,  -- DELIVERED, IN_TRANSIT, DELAYED, MISSING, BREACHED
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id)
+        );
+
+        -- Network ingest logs for external data feeds
+        CREATE TABLE IF NOT EXISTS network_ingest_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            status TEXT NOT NULL,  -- SUCCESS, FAILED, PARTIAL
+            error_message TEXT,
+            records_processed INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+
+        -- Agent tasks queue
+        CREATE TABLE IF NOT EXISTS agent_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_type TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            priority INTEGER DEFAULT 5,
+            status TEXT NOT NULL DEFAULT 'PENDING',  -- PENDING, RUNNING, COMPLETED, FAILED
+            result_json TEXT,
+            error_message TEXT,
+            attempts INTEGER DEFAULT 0,
+            max_attempts INTEGER DEFAULT 3,
+            scheduled_at TEXT NOT NULL,
+            started_at TEXT,
+            completed_at TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        -- Recommended actions from scoring engine
+        CREATE TABLE IF NOT EXISTS recommended_actions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            action_type TEXT NOT NULL,
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            priority TEXT NOT NULL,  -- CRITICAL, HIGH, MEDIUM, LOW
+            title TEXT NOT NULL,
+            description TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'OPEN',  -- OPEN, IN_PROGRESS, RESOLVED, DISMISSED
+            assigned_to TEXT,
+            created_at TEXT NOT NULL,
+            resolved_at TEXT
+        );
+
         -- Truck GPS telemetry
         CREATE TABLE IF NOT EXISTS truck_telemetry (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -376,6 +458,9 @@ def init_db() -> None:
 
         # Seed additional tables
         _seed_additional_tables_if_empty(conn)
+
+        # Seed supplier scorecard tables (Checkpoints 3)
+        _seed_supplier_tables_if_empty(conn)
 
         conn.commit()
 
@@ -607,6 +692,92 @@ def _calculate_heading(lat1: float, lon1: float, lat2: float, lon2: float) -> fl
     return (bearing + 360) % 360
 
 
+def _seed_supplier_tables_if_empty(conn):
+    """Seed suppliers, supplier_deliveries, network_ingest_logs, agent_tasks, recommended_actions if empty."""
+    cursor = conn.execute("SELECT COUNT(*) FROM suppliers")
+    if cursor.fetchone()[0] > 0:
+        return  # Already seeded
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    # Seed 4 suppliers (Prince Family Paper = SHP-101, the problematic one)
+    supplier_data = [
+        ("SUP-001", "Prince Family Paper", 5.50, 0.25, "sales@princepaper.com", "+1-570-555-0101", "123 Paper Mill Rd, Scranton, PA", now, now),
+        ("SUP-002", "HammerMill Paper", 8.75, 0.30, "orders@hammermill.com", "+1-215-555-0202", "456 Industrial Blvd, Philadelphia, PA", now, now),
+        ("SUP-003", "W.B. Mason", 0.12, 0.15, "supply@wbmason.com", "+1-800-555-0303", "789 Commerce St, Stamford, CT", now, now),
+        ("SUP-004", "Staples Distribution", 12.00, 0.35, "wholesale@staplesdist.com", "+1-888-555-0404", "321 Office Park Dr, Nashua, NH", now, now),
+    ]
+    conn.executemany("""
+        INSERT INTO suppliers (supplier_id, supplier_name, base_unit_price, esg_emission_factor, contact_email, contact_phone, address, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, supplier_data)
+
+    # Seed supplier_deliveries for performance scoring (last 90 days of delivery history)
+    # Note: Using synthetic shipment IDs that don't reference shipments table to avoid FK constraints
+    delivery_data = []
+    base_date = date(2026, 9, 19)  # 90 days before Dec 17
+
+    # Prince Family Paper (SHP-101) - problematic supplier with breaches and shortages
+    for i in range(30):
+        delivery_date = base_date + timedelta(days=i * 3)
+        if i % 5 == 0:  # Every 5th delivery has issues
+            quantity_delivered = 450  # 50 units short out of 500 (10% missing)
+            seal_status = 'BREACHED' if i % 10 == 0 else 'INTACT'
+            status = 'DELAYED' if i % 5 == 1 else 'DELIVERED'
+        else:
+            quantity_delivered = 500
+            seal_status = 'INTACT'
+            status = 'DELIVERED'
+
+        delivery_data.append((
+            "SUP-001", f"SYNTH-101-{i:03d}", "DM-A4-COPY", "Scranton",
+            delivery_date.isoformat(), delivery_date.isoformat(),
+            500, quantity_delivered, 500 - quantity_delivered, 0,
+            seal_status, 7.5, 5.50, status, now
+        ))
+
+    # HammerMill Paper (SHP-102) - reliable
+    for i in range(25):
+        delivery_date = base_date + timedelta(days=i * 3.5)
+        delivery_data.append((
+            "SUP-002", f"SYNTH-102-{i:03d}", "DM-LTR-PREM", "Philadelphia",
+            delivery_date.isoformat(), delivery_date.isoformat(),
+            300, 300, 0, 0, 'INTACT', 5.2, 8.75, 'DELIVERED', now
+        ))
+
+    # W.B. Mason (SHP-103) - good performance
+    for i in range(20):
+        delivery_date = base_date + timedelta(days=i * 4)
+        delivery_data.append((
+            "SUP-003", f"SYNTH-103-{i:03d}", "DM-ENV-BIZ", "Stamford",
+            delivery_date.isoformat(), delivery_date.isoformat(),
+            500, 500, 0, 0, 'INTACT', 3.8, 0.12, 'DELIVERED', now
+        ))
+
+    # Staples Distribution (SHP-104) - mostly good, occasional delays
+    for i in range(28):
+        delivery_date = base_date + timedelta(days=i * 3)
+        if i % 8 == 0:
+            status = 'DELAYED'
+        else:
+            status = 'DELIVERED'
+
+        delivery_data.append((
+            "SUP-004", f"SYNTH-104-{i:03d}", "DM-CRD-STCK", "Nashua",
+            delivery_date.isoformat(), delivery_date.isoformat(),
+            200, 200, 0, 0, 'INTACT', 7.8, 12.00, status, now
+        ))
+
+    conn.executemany("""
+        INSERT INTO supplier_deliveries (supplier_id, shipment_id, sku, branch, planned_delivery_date, actual_delivery_date,
+                                         quantity_ordered, quantity_delivered, quantity_missing, quantity_tampered,
+                                         seal_status, lead_time_days, unit_cost, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, delivery_data)
+
+    conn.commit()
+
+
 def reset_database() -> None:
     """Drop all tables and re-initialize (for testing).
 
@@ -712,7 +883,10 @@ def get_database_summary() -> dict:
             "shipments", "shipment_events", "inventory",
             "inventory_usage", "shipment_manifest", "stock_adjustments",
             "valid_transitions", "audit_log", "sync_outbox",
-            "truck_telemetry", "truck_packages", "package_scans"
+            "truck_telemetry", "truck_packages", "package_scans",
+            # CP3 tables
+            "suppliers", "supplier_deliveries", "network_ingest_logs",
+            "agent_tasks", "recommended_actions"
         ]
         summary = {}
         for table in tables:
