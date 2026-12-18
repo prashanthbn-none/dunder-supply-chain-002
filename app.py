@@ -32,7 +32,7 @@ MARKERS = {status: FILL[ink] for status, ink in STATUS.items()}
 state = st.session_state
 
 VIEWS = ["Live Fleet & Map", "Orders & Package Forensics", "Inventory & Bulk (s, Q)",
-         "Supplier Scorecard (CP3)", "Carbon & UN SDGs"]
+         "Supplier Scorecard (CP3)", "Carbon & UN SDGs", "ShipCo AI Agent"]
 ROLES = ["Logistics Manager", "Warehouse Ops", "Security Analyst", "Exec Viewer"]
 
 # ── Paper & Ink CSS ──────────────────────────────────────────────────
@@ -1184,6 +1184,111 @@ def view_carbon_sdgs(df):
         <div style="font-size:12px;color:#94A3B8;margin-top:4px">{escape(chain.get('details', ''))}</div></div>""")
 
 
+# ── View 6: ShipCo AI Agent ────────────────────────────────────────
+def view_shipco_agent(df):
+    from backend.agents.supervisor import run_supervisor, list_pending_actions, approve_recommended_action
+
+    role = st.session_state.get("nav_role", "Logistics Manager")
+
+    panel_heading("ShipCo AI Agent — 5-Agent Supply Chain Supervisor", "RAG · ML · 3-Tier HITL")
+    st.markdown(
+        "Ask anything about your supply chain. ShipCo routes your query to the right "
+        "specialist agents (Telemetry, Forensics, Supplier Risk, Smart Warehouse, Route/Carbon), "
+        "retrieves relevant SOPs via pgvector RAG, runs live ML models, and enforces "
+        "Human-in-the-Loop governance."
+    )
+
+    query = st.chat_input("Ask ShipCo about your supply chain…", key="shipco_agent_input")
+
+    if "shipco_agent_history" not in state:
+        state.shipco_agent_history = []
+
+    for msg in state.shipco_agent_history:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+            if msg.get("meta"):
+                with st.expander("Agent details", expanded=False):
+                    st.json(msg["meta"])
+
+    if query:
+        with st.chat_message("user"):
+            st.markdown(query)
+        state.shipco_agent_history.append({"role": "user", "content": query})
+
+        with st.chat_message("assistant"):
+            with st.spinner("ShipCo supervisor routing to specialist agents…"):
+                result = run_supervisor(query, role=role)
+
+            answer = result.get("answer", "No answer returned.")
+            st.markdown(answer)
+
+            meta = {
+                "task_id": result.get("task_id"),
+                "routed_agents": result.get("routed_agents"),
+                "hitl_tier": result.get("hitl_tier"),
+                "blocked": result.get("blocked"),
+                "audit_hash": result.get("audit_hash", "")[:24] + "…",
+            }
+            if result.get("sql_evidence"):
+                meta["sql_evidence"] = result["sql_evidence"]
+            if result.get("ml_evidence"):
+                meta["ml_evidence"] = result["ml_evidence"]
+            if result.get("sop_citations"):
+                meta["sop_citations"] = [
+                    {"sop_id": s.get("sop_id"), "title": s.get("title"), "similarity": s.get("similarity")}
+                    for s in result["sop_citations"]
+                ]
+            with st.expander("Agent details", expanded=False):
+                st.json(meta)
+
+            if result.get("recommended_actions"):
+                st.write("")
+                for act in result["recommended_actions"]:
+                    tier = act.get("hitl_tier", "")
+                    status = act.get("status", "")
+                    tier_color = RED if "L3" in tier else (AMBER if "L2" in tier else GREEN)
+                    st.html(f"""<div style="padding:10px 14px;background:{CARD};border:1px solid {BORDER};
+                    border-left:3px solid {tier_color};border-radius:8px;margin-bottom:6px">
+                    <b style="color:{NAVY}">{escape(act.get("action_type", ""))}</b>
+                    <span class="pill" style="color:{tier_color};background:{SURFACE.get(tier_color, '#FEF0C7')};margin-left:8px">{escape(tier)}</span><br>
+                    <span style="font-size:13px;color:#64748B">{escape(act.get("summary", ""))}</span><br>
+                    <span style="font-size:12px;color:#94A3B8">Status: {escape(status)} · Est. ${act.get("estimated_usd", 0):,.0f}</span></div>""")
+
+                    if status == "PENDING" and "L2" in tier:
+                        can_approve = role in ("Branch Manager", "VP Supply Chain", "Compliance Auditor")
+                        if can_approve:
+                            if st.button(f"Approve {act['action_id']}", key=f"approve_{act['action_id']}", type="primary"):
+                                res = approve_recommended_action(act["action_id"], role=role)
+                                if res.get("approved"):
+                                    st.success(f"Approved & executed. Audit: {res.get('audit_hash', '')[:24]}…")
+                                else:
+                                    st.error(res.get("message", "Approval failed"))
+                        else:
+                            st.caption("Your role lacks L2 approval authority.")
+
+        state.shipco_agent_history.append({
+            "role": "assistant",
+            "content": answer,
+            "meta": meta,
+        })
+
+    st.divider()
+
+    pending = list_pending_actions()
+    if pending:
+        panel_heading("HITL Approval Queue", f"{len(pending)} pending actions")
+        for act in pending[:10]:
+            tier = act.get("hitl_tier", "")
+            status = act.get("status", "")
+            tier_color = RED if "L3" in tier else (AMBER if "L2" in tier else GREEN)
+            st.html(f"""<div style="padding:10px 14px;background:{CARD};border:1px solid {BORDER};
+            border-left:3px solid {tier_color};border-radius:8px;margin-bottom:6px">
+            <b style="color:{NAVY}">{escape(act.get("action_type", ""))}</b>
+            <span class="pill" style="color:{tier_color};background:{SURFACE.get(tier_color, '#FEF0C7')};margin-left:8px">{escape(tier)}</span><br>
+            <span style="font-size:13px;color:#64748B">{escape(act.get("summary", ""))}</span><br>
+            <span style="font-size:12px;color:#94A3B8">Status: {escape(status)} · ${act.get("estimated_usd", 0):,.0f}</span></div>""")
+
+
 # ── Legacy Day 1 views (kept working) ────────────────────────────────
 def distribution(df):
     counts = df.status.value_counts().reindex(list(dict.fromkeys([*STATUS, *df.status])), fill_value=0)
@@ -1438,6 +1543,8 @@ def main():
         view_supplier_scorecard(df)
     elif view == "Carbon & UN SDGs":
         view_carbon_sdgs(df)
+    elif view == "ShipCo AI Agent":
+        view_shipco_agent(df)
     else:
         st.warning("Unknown view.")
 
