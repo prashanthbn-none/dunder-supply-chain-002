@@ -1021,7 +1021,7 @@ def view_supplier_scorecard(df):
                 st.html(f"""<div style="padding:10px 14px;background:{CARD};border:1px solid {BORDER};
                 border-left:3px solid {ink};border-radius:8px;margin-bottom:6px;display:flex;
                 justify-content:space-between;align-items:center">
-                <span style="font-weight:600;color:{NAVY}">{escape(sc['supplier'])}</span>
+                <span style="font-weight:600;color:{NAVY}">{escape(sc.get("supplier_name", "Unknown"))}</span>
                 <span>
                   <span class="pill" style="color:{ink};background:{SURFACE.get(ink, '#FEF0C7')}">{tier}</span>
                   <span style="margin-left:12px;font-size:13px">Compliance: {gate_html}</span>
